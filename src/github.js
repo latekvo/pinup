@@ -58,7 +58,14 @@ export class GitHub {
     })
     if (res.status === 304 && cached) return cached
     const text = await res.text()
-    const json = text ? JSON.parse(text) : null
+    let json = null
+    let parsed = !text
+    try {
+      json = text ? JSON.parse(text) : null
+      parsed = true
+    } catch {
+      // a proxy's or an outage's HTML page
+    }
     if (!res.ok) {
       const reset = res.headers.get('x-ratelimit-reset')
       const limited = res.headers.get('x-ratelimit-remaining') === '0' && reset
@@ -66,9 +73,10 @@ export class GitHub {
         res.status,
         limited
           ? `GitHub's rate limit is used up until ${new Date(Number(reset) * 1000).toLocaleTimeString()}`
-          : `GitHub answered ${res.status} to ${method} ${new URL(url).pathname}: ${json?.message ?? text}`,
+          : `GitHub answered ${res.status} to ${method} ${new URL(url).pathname}: ${json?.message ?? res.statusText}`,
       )
     }
+    if (!parsed) throw new GitHubError(502, `GitHub answered ${method} ${new URL(url).pathname} with something other than JSON`)
     const next = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') ?? '')?.[1] ?? null
     const etag = res.headers.get('etag')
     const out = { body: json, next }

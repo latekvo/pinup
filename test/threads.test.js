@@ -365,5 +365,13 @@ describe('Threads against GitHub', () => {
       headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' },
     }))
     await assert.rejects(threads.list(), { status: 403, message: /^GitHub's rate limit is used up until / })
+    // an outage page, not JSON
+    fake.setHook(() => ({ status: 502, text: '<!DOCTYPE html><html><body>Unicorn!</body></html>' }))
+    await assert.rejects(threads.list(), { status: 502, message: 'GitHub answered 502 to GET /repos/acme/demo/issues: Bad Gateway' })
+    fake.setHook(() => ({ status: 200, text: '<html>a captive portal</html>' }))
+    await assert.rejects(threads.list(), {
+      status: 502,
+      message: 'GitHub answered GET /repos/acme/demo/issues with something other than JSON',
+    })
   })
 })

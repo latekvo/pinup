@@ -12,7 +12,7 @@ import { createServer } from 'node:http'
  * @typedef {{ id: number, issue: number, body: string, user: User, created_at: string, updated_at: string }} Comment
  * @typedef {{ method: string, path: string, query: URLSearchParams, accept: string, ifNoneMatch: string | undefined,
  *   body: any, status: number }} Request
- * @typedef {{ status: number, body?: unknown, headers?: Record<string, string> }} Answer
+ * @typedef {{ status: number, body?: unknown, text?: string, headers?: Record<string, string> }} Answer text: a body that isn't JSON
  */
 
 /**
@@ -255,7 +255,7 @@ export async function fakeGitHub(options = {}) {
       req.headers.authorization !== `Bearer ${token}` ? { status: 401, body: { message: 'Bad credentials' } } : (hook?.(r) ?? route(r, url))
     /** @type {Record<string, string>} */
     const headers = { ...answer.headers }
-    const json = answer.body === undefined ? '' : JSON.stringify(answer.body)
+    const json = answer.text ?? (answer.body === undefined ? '' : JSON.stringify(answer.body))
     if (r.method === 'GET' && answer.status === 200) {
       // GitHub's ETag depends on the representation, so the same issue asked for as full+json has another
       headers.etag = `W/"${sha(`${r.accept}\0${json}`)}"`

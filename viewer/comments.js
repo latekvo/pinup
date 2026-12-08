@@ -76,18 +76,24 @@ export class Comments {
       this.renderPanel()
       return
     }
-    try {
-      this.me = await api('/api/me')
-    } catch (e) {
-      this.off = /** @type {Error} */ (e).message
-    }
     await this.refresh()
     setInterval(() => document.hidden || this.refresh(), POLL)
     addEventListener('visibilitychange', () => document.hidden || this.refresh())
   }
 
+  /** Who is signed in: asked again on each refresh until GitHub answers, so a network blip doesn't leave comments off */
+  async signIn() {
+    try {
+      this.me = await api('/api/me')
+      this.off = null
+    } catch (e) {
+      this.off = /** @type {Error} */ (e).message
+    }
+  }
+
   async refresh() {
-    if (this.off && !this.me) return this.renderPanel()
+    if (!this.me) await this.signIn()
+    if (!this.me) return this.renderPanel()
     try {
       this.threads = await api('/api/threads')
     } catch (e) {

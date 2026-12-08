@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pageView, validate } from '../lib/canvas.js'
+import { MAX_PAGE_HEIGHT, frameHeight, pageView, undrawable, validate } from '../lib/canvas.js'
 import { GitHub, GitHubError, findToken } from './github.js'
 import { githubRepo, repoRoot, revision } from './repo.js'
 import { Thumbnails } from './thumbs.js'
@@ -70,8 +70,9 @@ export function findCanvases(dir, limit = 2000) {
 }
 
 /**
- * A canvas as JSON laid out the way its file already is, so a save changes only the lines of what changed: the file's
- * indentation and line endings, and Obsidian's one line per node and edge when the file has it.
+ * A canvas as JSON in the layout of its file, when that is Obsidian's (a line per node and edge) or JSON.stringify's
+ * with any indent, so a save changes only the lines of what changed. Line endings are kept too; any other layout
+ * becomes JSON.stringify's.
  * @param {any} data @param {string} old the file as it is
  */
 export function serializeCanvas(data, old) {
@@ -106,18 +107,27 @@ export function pageMeta(html) {
  */
 export async function serve(options = {}) {
   const log = options.log ?? ((/** @type {string} */ m) => console.log(m))
-  const start = resolve(options.path ?? '.')
-  if (!existsSync(start)) throw new Error(`${start} does not exist`)
+  if (!existsSync(resolve(options.path ?? '.'))) throw new Error(`${resolve(options.path ?? '.')} does not exist`)
+  // real, as root is: a path through a symlink would otherwise lie outside it
+  const start = realpathSync(resolve(options.path ?? '.'))
   const startDir = statSync(start).isDirectory() ? start : dirname(start)
   const root = realpathSync(await repoRoot(startDir).catch(() => startDir))
   /** @param {string} abs */
   const rel = (abs) => relative(root, abs).split(sep).join('/')
-  /** @param {string} r @returns {string | null} the absolute path of a repo-relative path, if it stays inside */
+  /** @param {string} p absolute */
+  const inside = (p) => (p === root || p.startsWith(root + sep)) && !relative(root, p).split(sep).includes('.git')
+  /**
+   * @param {string} r @returns {string | null} the absolute path of a repo-relative path, if it stays inside, symlinks
+   *   followed: a committed link to / would otherwise serve the whole disk
+   */
   const abs = (r) => {
     const p = resolve(root, r)
-    if (p !== root && !p.startsWith(root + sep)) return null
-    if (p.split(sep).includes('.git')) return null
-    return p
+    if (!inside(p)) return null
+    try {
+      return inside(realpathSync(p)) ? p : null
+    } catch {
+      return p // nothing there yet
+    }
   }
 
   const canvases = () => {
@@ -177,8 +187,13 @@ export async function serve(options = {}) {
   /** @param {string} dir absolute */
   const watchTree = (dir) => {
     watchDir(dir)
-    for (const e of readdirSync(dir, { withFileTypes: true }))
-      if (e.isDirectory() && !SKIP.has(e.name) && !e.name.startsWith('.')) watchTree(join(dir, e.name))
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return // unreadable, as findCanvases skips it
+    }
+    for (const e of entries) if (e.isDirectory() && !SKIP.has(e.name) && !e.name.startsWith('.')) watchTree(join(dir, e.name))
   }
   watchTree(startDir)
 
@@ -201,6 +216,12 @@ export async function serve(options = {}) {
     } catch (e) {
       throw new HttpError(422, `${canvasRel} is not JSON: ${/** @type {Error} */ (e).message}`)
     }
+    const broken = undrawable(data)
+    if (broken.length)
+      throw new HttpError(
+        422,
+        `${canvasRel} can't be drawn: ${broken.slice(0, 3).join('; ')}${broken.length > 3 ? '; …' : ''} (pinup check lists every problem)`,
+      )
     const dir = posix.dirname(canvasRel)
     /** @type {Record<string, any>} */
     const files = {}
@@ -310,7 +331,8 @@ export async function serve(options = {}) {
         const { data, version } = await body(req)
         const current = loadCanvas(canvasRel)
         if (current.version !== version) return json(409, current)
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'the canvas is not a JSON object')
+        const broken = undrawable(data)
+        if (broken.length) throw new HttpError(400, `the canvas can't be drawn: ${broken[0]}`)
         const file = /** @type {string} */ (abs(canvasRel))
         const old = readFileSync(file, 'utf8')
         const text = serializeCanvas(data, old)
@@ -323,13 +345,16 @@ export async function serve(options = {}) {
     if (path === '/api/thumb' && method === 'GET') {
       const file = url.searchParams.get('file') ?? ''
       const width = Number(url.searchParams.get('width'))
+      const height = Number(url.searchParams.get('height'))
       const size = url.searchParams.get('size') === 'small' ? 'small' : 'full'
       const p = abs(file)
       if (!p || !/\.html?$/i.test(p) || !existsSync(p)) return json(404, { error: `${file} is not an HTML file in the repository` })
       if (!Number.isInteger(width) || width < 100 || width > 4000)
         return json(400, { error: 'width is not a whole number of px from 100 to 4000' })
+      if (!Number.isInteger(height) || height < 1 || height > MAX_PAGE_HEIGHT)
+        return json(400, { error: `height is not a whole number of px from 1 to ${MAX_PAGE_HEIGHT}` })
       if (thumbs.unavailable) return json(503, { error: thumbs.unavailable })
-      const entry = await thumbs.get(file, width, url.searchParams.has('urgent'))
+      const entry = await thumbs.get(file, width, height, url.searchParams.has('urgent'))
       for (const dep of Object.keys(entry.deps)) {
         const d = abs(dep)
         if (d) watchDir(dirname(d))
@@ -338,7 +363,11 @@ export async function serve(options = {}) {
         res.writeHead(304)
         return res.end()
       }
-      return sendFile(`${entry.base}-${size}.jpg`, { etag: `"${entry.key}"`, 'x-page-height': String(entry.height) })
+      return sendFile(`${entry.base}-${size}.jpg`, {
+        etag: `"${entry.key}"`,
+        'x-page-height': String(entry.height),
+        'x-viewport-height': entry.viewportHeight === null ? 'any' : String(entry.viewportHeight),
+      })
     }
 
     if (path === '/api/me' && method === 'GET') return json(200, await needThreads().me())
@@ -493,8 +522,8 @@ export async function serve(options = {}) {
         for (const n of loaded.data.nodes ?? []) {
           const f = loaded.files[n.file]
           if (n.type !== 'file' || f?.kind !== 'html' || !f.exists) continue
-          const { viewport } = pageView(n, f.width)
-          thumbs.get(f.path, Math.round(viewport)).catch(() => {})
+          const { viewport, y, h } = pageView(n, f.width)
+          thumbs.get(f.path, Math.round(viewport), frameHeight(y, h)).catch(() => {})
         }
       }
     },

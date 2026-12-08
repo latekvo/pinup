@@ -1,7 +1,7 @@
 // The canvas's nodes and edges as DOM. Pages show as screenshots until they are big enough on screen to be worth a
 // live page, and at most LIVE_MAX pages are live at once: a canvas of a hundred boards loads like a page of images.
 
-import { cssColor, edgePath, intersects, pageView, parseXywh, rectOf } from '../lib/canvas.js'
+import { cssColor, edgePath, frameHeight, intersects, pageView, parseXywh, rectOf } from '../lib/canvas.js'
 import { markdown } from '../lib/markdown.js'
 
 const LIVE_SCALE = 0.4 // screen px per page px from which a page is live
@@ -15,7 +15,8 @@ const LABEL_HEIGHT = 20 // screen px, as style.css draws a label
  * @typedef {{ path: string, exists: boolean, kind: 'html' | 'image' | 'markdown' | 'other', title?: string, width?: number }} FileInfo
  * @typedef {{ id: string, el: HTMLElement, body: HTMLElement, label: HTMLElement, node: CanvasNode, key: string,
  *   contentKey: string, iframe?: HTMLIFrameElement, img?: HTMLImageElement, thumbLevel?: 'small' | 'full',
- *   thumbWant?: 'small' | 'full', thumbUrl?: string }} View
+ *   thumbWant?: 'small' | 'full', thumbUrl?: string, thumbFor?: number | 'any', rethumb?: ReturnType<typeof setTimeout> }} View
+ *   thumbFor: the frame height the screenshot was laid out at, or any
  */
 
 /** @template {keyof HTMLElementTagNameMap} K @param {K} tag @param {string} [cls] */
@@ -184,11 +185,18 @@ export class Scene {
     const n = v.node
     const pv = this.page(n)
     if (pv) {
+      const height = frameHeight(pv.y, pv.h)
       if (v.img) Object.assign(v.img.style, { width: `${pv.viewport * pv.k}px`, left: `${-pv.x * pv.k}px`, top: `${-pv.y * pv.k}px` })
+      // laid out for another frame height: once a resize settles, ask for this one
+      if (v.thumbLevel && v.thumbFor !== undefined && v.thumbFor !== 'any' && v.thumbFor !== height) {
+        clearTimeout(v.rethumb)
+        const size = v.thumbLevel
+        v.rethumb = setTimeout(() => this.views.get(v.id) === v && this.thumb(v, size, true), 300)
+      }
       if (v.iframe) {
         Object.assign(v.iframe.style, {
           width: `${pv.viewport}px`,
-          height: `${Math.ceil(pv.y + pv.h)}px`,
+          height: `${height}px`,
           transform: `translate(${-pv.x * pv.k}px, ${-pv.y * pv.k}px) scale(${pv.k})`,
         })
       }
@@ -341,7 +349,8 @@ export class Scene {
   goLive(v) {
     const n = v.node
     const f = this.file(n)
-    const src = n.type === 'link' ? n.url : f && this.fileUrl(f.path)
+    // a javascript: link would run in the viewer
+    const src = n.type === 'link' ? (/^https?:\/\//i.test(n.url ?? '') ? n.url : null) : f && this.fileUrl(f.path)
     if (!src) return
     const frame = Object.assign(h('iframe'), { src, tabIndex: -1, title: this.labelOf(n) })
     frame.addEventListener('load', () => frame.classList.add('ready'))
@@ -374,7 +383,7 @@ export class Scene {
       const pv = this.page(n)
       const f = this.file(n)
       if (!pv || !f || !this.views.has(v.id)) continue
-      const url = `/api/thumb?file=${encodeURIComponent(f.path)}&width=${Math.round(pv.viewport)}&size=${size}${v.el.classList.contains('far') ? '' : '&urgent'}`
+      const url = `/api/thumb?file=${encodeURIComponent(f.path)}&width=${Math.round(pv.viewport)}&height=${frameHeight(pv.y, pv.h)}&size=${size}${v.el.classList.contains('far') ? '' : '&urgent'}`
       this.thumbFetches++
       fetch(url, { cache: reload ? 'no-cache' : 'default' })
         .then(async (res) => {
@@ -396,6 +405,8 @@ export class Scene {
           }
           v.img.src = /** @type {string} */ (v.thumbUrl)
           v.thumbLevel = size === 'small' && v.thumbLevel === 'full' ? 'full' : size
+          const laidOut = res.headers.get('x-viewport-height')
+          v.thumbFor = laidOut === 'any' ? 'any' : Number(laidOut)
           this.place(v)
         })
         .catch((e) => {
@@ -412,6 +423,8 @@ export class Scene {
   /** @param {View} v */
   dropThumb(v) {
     if (v.thumbUrl) URL.revokeObjectURL(v.thumbUrl)
+    clearTimeout(v.rethumb)
+    v.thumbFor = undefined
     v.img?.remove()
     v.img = undefined
     v.thumbUrl = undefined

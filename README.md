@@ -20,22 +20,14 @@ npx --allow-git=root github:latekvo/pinup path/to/designs   # opens every .canva
 
 File paths in a canvas are relative to the canvas file. A minimal canvas:
 
+<!-- prettier-ignore -->
 ```json
 {
-  "nodes": [
-    { "id": "home", "type": "file", "file": "home.html", "x": 0, "y": 0, "width": 1280, "height": 900 },
-    {
-      "id": "grid",
-      "type": "file",
-      "file": "home.html",
-      "subpath": "#xywh=0,520,1280,380",
-      "x": 1480,
-      "y": 0,
-      "width": 1280,
-      "height": 380
-    }
-  ],
-  "edges": []
+	"nodes":[
+		{"id":"home","type":"file","file":"home.html","x":0,"y":0,"width":1280,"height":900},
+		{"id":"grid","type":"file","file":"home.html","subpath":"#xywh=0,520,1280,380","x":1480,"y":0,"width":1280,"height":380}
+	],
+	"edges":[]
 }
 ```
 

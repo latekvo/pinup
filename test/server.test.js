@@ -194,10 +194,15 @@ test('PUT /api/canvas with a stale version answers 409 with the canvas on disk a
   assert.equal(read('board.canvas'), onDisk)
 })
 
-test('PUT /api/canvas refuses data that is not a JSON object and leaves the file alone', async () => {
+test('PUT /api/canvas refuses a canvas the viewer could not draw and leaves the file alone', async () => {
   const onDisk = read('board.canvas')
-  const { status, json } = await api('/api/canvas?path=board.canvas', { method: 'PUT', body: { data: [], version: sha1(onDisk) } })
-  assert.deepEqual([status, json], [400, { error: 'the canvas is not a JSON object' }])
+  for (const [data, error] of [
+    [[], "the canvas can't be drawn: the canvas is not a JSON object"],
+    [{ nodes: [null] }, "the canvas can't be drawn: node #0 is not an object"],
+  ]) {
+    const { status, json } = await api('/api/canvas?path=board.canvas', { method: 'PUT', body: { data, version: sha1(onDisk) } })
+    assert.deepEqual([status, json], [400, { error }])
+  }
   assert.equal(read('board.canvas'), onDisk)
 })
 
@@ -340,7 +345,7 @@ test('a write without x-pinup: 1 or from another origin is refused', async () =>
   assert.equal(ok.status, 409)
 })
 
-test('GET /api/thumb checks the file and the width before rendering anything', async () => {
+test('GET /api/thumb checks the file, the width and the height before rendering anything', async () => {
   assert.deepEqual(await api('/api/thumb?file=notes.md&width=1280').then((r) => [r.status, r.json]), [
     404,
     { error: 'notes.md is not an HTML file in the repository' },
@@ -350,6 +355,11 @@ test('GET /api/thumb checks the file and the width before rendering anything', a
     assert.deepEqual(await api(`/api/thumb?file=page.html&width=${width}`).then((r) => [r.status, r.json]), [
       400,
       { error: 'width is not a whole number of px from 100 to 4000' },
+    ])
+  for (const height of ['0', '16001', '12.5', 'x', ''])
+    assert.deepEqual(await api(`/api/thumb?file=page.html&width=1280&height=${height}`).then((r) => [r.status, r.json]), [
+      400,
+      { error: 'height is not a whole number of px from 1 to 16000' },
     ])
   assert.equal(app.thumbs.browser, null)
 })

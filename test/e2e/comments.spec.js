@@ -107,3 +107,18 @@ test('a comment on the cropped node is pinned in page coordinates below the crop
   expect(tips[1].x).toBeCloseTo(node.x + anchor.x, 5)
   expect(tips[1].y).toBeCloseTo(node.y + anchor.y - 520, 5)
 })
+
+test("comments come back on the next refresh after GitHub didn't answer who is signed in", async ({ page, app }) => {
+  let failed = 0
+  await page.route('**/api/me', (route) =>
+    failed++ ? route.continue() : route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"GitHub is down"}' }),
+  )
+  await open(page, app)
+  await page.click('#comments')
+  await expect(page.locator('#panel')).toContainText('Comments are off: GitHub is down')
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+  await expect(page.locator('#panel')).not.toContainText('Comments are off')
+  const home = /** @type {import('../../lib/canvas.js').CanvasNode} */ (app.read().nodes?.find((n) => n.id === 'home'))
+  await pin(page, app, { x: home.x + 200, y: home.y + 200 }, 'Back on')
+  expect(failed).toBe(2)
+})

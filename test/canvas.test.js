@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { describe, test } from 'node:test'
-import { PRESET_COLORS, canvasToPage, cssColor, edgePath, pageToCanvas, pageView, parseXywh, validate } from '../lib/canvas.js'
+import { PRESET_COLORS, canvasToPage, cssColor, edgePath, pageToCanvas, pageView, parseXywh, undrawable, validate } from '../lib/canvas.js'
 
 /** @typedef {import('../lib/canvas.js').CanvasNode} CanvasNode */
 
@@ -79,6 +79,52 @@ describe('pageToCanvas and canvasToPage', () => {
     const view = pageView(homeGrid, 1280)
     assert.deepEqual(pageToCanvas(homeGrid, view, { x: 0, y: 520 }), { x: 1480, y: 0 })
     assert.deepEqual(pageToCanvas(homeGrid, view, { x: 1280, y: 900 }), { x: 2760, y: 380 })
+  })
+})
+
+describe('undrawable', () => {
+  const ok = { id: 'a', type: 'text', text: 'a', x: 0, y: 0, width: 10, height: 10 }
+  test('what the viewer draws around is left to validate', () => {
+    const canvas = {
+      nodes: [
+        { ...ok, x: 0.5, color: 'teal' },
+        { ...ok, id: 'b', type: 'link', url: 'javascript:alert(1)' },
+        { ...ok, id: 'c', type: 'frame' },
+        { ...ok, id: 'f', type: 'file', file: 'gone.html', subpath: 'top' },
+      ],
+      edges: [{ id: 'e', fromNode: 'a', toNode: 'zz', fromSide: 'middle', toEnd: 'circle', color: 'x' }],
+    }
+    assert.deepEqual(undrawable(canvas), [])
+    assert.equal(validate(canvas, () => false).length, 10)
+  })
+  test('what stops it drawing', () => {
+    assert.deepEqual(
+      undrawable({
+        nodes: [
+          null,
+          { ...ok, id: '' },
+          { ...ok, x: '1', height: 0 },
+          { ...ok, id: 'b', text: 5 },
+          { ...ok, id: 'c', type: 'link', url: 7 },
+          { ...ok, id: 'd', type: 'group', label: 1 },
+          { ...ok, id: 'e', type: 'file', file: '', subpath: 4 },
+        ],
+        edges: [{ id: 'a', fromNode: 'b', toNode: 'b', label: 2 }],
+      }),
+      [
+        'node #0 is not an object',
+        'node "": "id" is not a non-empty string',
+        'node "a": "x" is not an integer',
+        'node "a": "height" is not positive',
+        'node "b": "text" is not a string',
+        'node "c": "url" is not a string',
+        'node "d": "label" is not a string',
+        'node "e": "file" is not a non-empty string',
+        'node "e": "subpath" does not start with #',
+        'edge "a": the id is not unique',
+        'edge "a": "label" is not a string',
+      ],
+    )
   })
 })
 
@@ -161,6 +207,10 @@ describe('validate', () => {
   test('a text node without text, a link node without url', () => {
     assert.deepEqual(validate({ nodes: [text({ text: undefined })] }), ['node "a": "text" is not a string'])
     assert.deepEqual(validate({ nodes: [text({ type: 'link', text: undefined })] }), ['node "a": "url" is not a string'])
+    assert.deepEqual(validate({ nodes: [text({ type: 'link', url: 'javascript:alert(1)' })] }), [
+      'node "a": "url" "javascript:alert(1)" is not an http or https address',
+    ])
+    assert.deepEqual(validate({ nodes: [text({ type: 'link', url: 'HTTPS://example.com' })] }), [])
   })
   test("a group's label, background and backgroundStyle", () => {
     assert.deepEqual(validate({ nodes: [group({ label: 1, background: 2, backgroundStyle: 'tile' })] }), [
