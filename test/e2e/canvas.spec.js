@@ -205,3 +205,15 @@ test("a board's script can't use the API or read the viewer, though it runs live
   )
   expect(app.fake.issues).toEqual([])
 })
+
+/** @typedef {import('../../lib/canvas.js').Canvas} Canvas @typedef {import('../../lib/canvas.js').CanvasNode} CanvasNode */
+
+/** @param {Canvas} data @param {string} id */
+const nodeIn = (data, id) => /** @type {CanvasNode} */ (data.nodes?.find((n) => n.id === id))
+
+test('double-clicking a note opens its text for editing', async ({ page, app }) => {
+  await open(page, app)
+  await node(page, 'intro').dblclick()
+  await expect(node(page, 'intro').locator('textarea.text-editor')).toHaveValue(/** @type {string} */ (nodeIn(app.read(), 'intro').text))
+  await expect(page.locator('.node')).toHaveCount(6)
+})

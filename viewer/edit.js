@@ -187,10 +187,11 @@ export function attach(app) {
     }
 
     let moved = false
-    stage.setPointerCapture(e.pointerId)
     /** @param {PointerEvent} ev */
     const onMove = (ev) => {
       if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DRAG) return
+      // captured once it is a drag, not at the press: a captured press's click and dblclick go to the stage
+      if (!moved) stage.setPointerCapture(ev.pointerId)
       moved = true
       move(ev)
     }
