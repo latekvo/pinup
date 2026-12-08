@@ -320,7 +320,8 @@ export async function serve(options = {}) {
 
     if (path === '/api/events' && method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
-      res.write(': connected\n\n')
+      // a viewer reconnects within a second of the server's restart
+      res.write('retry: 1000\n\n: connected\n\n')
       clients.add(res)
       req.on('close', () => clients.delete(res))
       return undefined

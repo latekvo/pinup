@@ -97,7 +97,8 @@ export class Comments {
     try {
       this.threads = await api('/api/threads')
     } catch (e) {
-      this.app.toast(`Comments: ${/** @type {Error} */ (e).message}`)
+      // the viewer's offline notice covers it
+      if (!(/** @type {{ offline?: boolean }} */ (e).offline)) this.app.toast(`Comments: ${/** @type {Error} */ (e).message}`)
       return
     }
     const open = this.threads.find((t) => t.number === this.open)

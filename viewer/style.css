@@ -606,6 +606,18 @@ li.task {
   font-size: 12px;
 }
 
+#offline {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--bar-height) + 8px);
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 12px;
+  background: var(--danger);
+  color: var(--surface);
+  border-radius: var(--radius);
+  z-index: 12;
+}
 #toast {
   position: fixed;
   left: 50%;

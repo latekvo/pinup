@@ -1,6 +1,6 @@
 import { parseAnchor } from '../../src/threads.js'
 import { git } from '../helpers.js'
-import { CANVAS, cameraOf, expect, open, test } from './fixtures.js'
+import { CANVAS, cameraOf, expect, open, test, zoomed } from './fixtures.js'
 
 /** @param {import('@playwright/test').Page} page */
 const pins = (page) => page.locator('#pins .pin:not(.draft)')
@@ -37,7 +37,7 @@ test('a comment on a page is pinned at the page point clicked, then replied to a
   await open(page, app)
   await page.click('#zoom-in')
   await page.click('#zoom-in')
-  await expect(page.locator('#zoom')).toHaveText('61%')
+  await zoomed(page, '61%')
 
   // home shows its page from 0, 0 at scale 1, so a canvas point on it is the same page point
   const { point, issue, cam } = await pin(page, app, { x: 700, y: 260 }, 'The hero is too tall\nMaybe 80 px less')
@@ -85,6 +85,7 @@ test('a comment on a page is pinned at the page point clicked, then replied to a
 test('a comment on the cropped node is pinned in page coordinates below the crop top, and shows on both nodes', async ({ page, app }) => {
   await open(page, app)
   await page.click('#zoom-in')
+  await zoomed(page, '49%')
   const node = await page.locator('.node[data-id="home-grid"]').evaluate((el) => {
     const s = /** @type {HTMLElement} */ (el).style
     return { x: parseFloat(s.left), y: parseFloat(s.top) }

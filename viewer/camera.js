@@ -2,6 +2,9 @@
 
 export const MIN_ZOOM = 0.01
 export const MAX_ZOOM = 8
+const GLIDE = 50 // ms in which a glide covers 1 - 1/e of the zoom left; within 1% it lands
+
+const clamp = (/** @type {number} */ z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 
 export class Camera {
   /** @param {() => void} onChange */
@@ -12,6 +15,8 @@ export class Camera {
     this.onChange = onChange
     /** @type {number | undefined} */
     this.anim = undefined
+    /** @type {{ z: number, sx: number, sy: number, frame: number, t: number } | undefined} the zoom a glide heads for */
+    this.glide = undefined
   }
 
   /** @param {number} sx @param {number} sy */
@@ -26,24 +31,57 @@ export class Camera {
 
   /** @param {number} x @param {number} y @param {number} z */
   set(x, y, z) {
+    this.stopGlide()
+    this.move(x, y, z)
+  }
+
+  /** @param {number} x @param {number} y @param {number} z */
+  move(x, y, z) {
     if (this.anim) cancelAnimationFrame(this.anim)
     this.anim = undefined
     this.x = x
     this.y = y
-    this.z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
+    this.z = clamp(z)
     this.onChange()
   }
 
-  /** @param {number} dx @param {number} dy */
+  /** A pan during a glide leaves it gliding. @param {number} dx @param {number} dy */
   pan(dx, dy) {
-    this.set(this.x + dx, this.y + dy, this.z)
+    this.move(this.x + dx, this.y + dy, this.z)
   }
 
   /** @param {number} factor @param {number} sx the screen point that stays put @param {number} sy */
   zoomAt(factor, sx, sy) {
-    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.z * factor))
+    if (this.glide) this.glide.z = clamp(this.glide.z * factor)
+    this.zoomBy(factor, sx, sy)
+  }
+
+  /** @param {number} factor @param {number} sx @param {number} sy */
+  zoomBy(factor, sx, sy) {
+    const z = clamp(this.z * factor)
     const w = this.toWorld(sx, sy)
-    this.set(sx - w.x * z, sy - w.y * z, z)
+    this.move(sx - w.x * z, sy - w.y * z, z)
+  }
+
+  /** zoomAt, eased over a few frames; steps that come while one glides add up. @param {number} factor @param {number} sx @param {number} sy */
+  glideAt(factor, sx, sy) {
+    const g = (this.glide ??= { z: this.z, sx, sy, frame: 0, t: performance.now() })
+    Object.assign(g, { z: clamp(g.z * factor), sx, sy })
+    const step = () => {
+      const now = performance.now()
+      const left = g.z / this.z
+      const f = Math.abs(Math.log(left)) < 0.01 ? 1 : 1 - Math.exp(-(now - g.t) / GLIDE)
+      g.t = now
+      if (f === 1) this.glide = undefined
+      else g.frame = requestAnimationFrame(step)
+      this.zoomBy(left ** f, g.sx, g.sy)
+    }
+    if (!g.frame) g.frame = requestAnimationFrame(step)
+  }
+
+  stopGlide() {
+    if (this.glide) cancelAnimationFrame(this.glide.frame)
+    this.glide = undefined
   }
 
   /**
@@ -74,6 +112,7 @@ export class Camera {
       this.onChange()
       this.anim = t < 1 ? requestAnimationFrame(step) : undefined
     }
+    this.stopGlide()
     if (this.anim) cancelAnimationFrame(this.anim)
     this.anim = requestAnimationFrame(step)
   }

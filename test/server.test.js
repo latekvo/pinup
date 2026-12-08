@@ -452,6 +452,7 @@ test('GET /api/events sends a changed event naming each file changed on disk, an
       }
     }
     await readUntil((b) => b.includes(': connected\n\n'))
+    assert.match(buffer, /^retry: 1000\n\n/)
     // page.html's stylesheet, as the browser asks for it
     await raw('/files/page.css', { to: filesPort, headers: { referer: `${app.filesOrigin}/files/page.html` } })
     writeFileSync(join(repo.dir, 'page.css'), 'body { color: blue }\n')

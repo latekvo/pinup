@@ -35,6 +35,7 @@ const selection = new Set()
 let undo = []
 /** @type {Step[]} */
 let redo = []
+let offline = false
 
 const params = () => new URLSearchParams(location.hash.slice(1))
 const setHash = (/** @type {Record<string, string | null>} */ changes) => {
@@ -56,6 +57,8 @@ function toast(msg) {
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let settle
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let sharpen
 const camera = new Camera(() => {
   world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.z})`
   world.style.setProperty('--z', String(camera.z))
@@ -64,13 +67,17 @@ const camera = new Camera(() => {
   stage.classList.add('moving')
   scene.labels(scene.view())
   comments.placeComposer()
-  // what is live and which screenshot shows is worked out once the view stops moving
+  // screenshots sharpen while the view moves; what is live waits until it stops
+  sharpen ??= setTimeout(() => {
+    sharpen = undefined
+    scene.lod(false)
+  }, 100)
   clearTimeout(settle)
   settle = setTimeout(() => {
     stage.classList.remove('moving')
     scene.lod()
     saveView()
-  }, 120)
+  }, 80)
 })
 
 const scene = new Scene(
@@ -172,7 +179,22 @@ async function write() {
       }
     }
   } catch (e) {
-    toast(`Not saved: ${/** @type {Error} */ (e).message}`)
+    if (!(/** @type {{ offline?: boolean }} */ (e).offline)) return toast(`Not saved: ${/** @type {Error} */ (e).message}`)
+    pending = true
+    setOffline(true)
+  }
+}
+
+/** While the server is down, one notice instead of an error per request; edits wait and are saved once it's back. @param {boolean} on */
+function setOffline(on) {
+  if (offline === on) return
+  offline = on
+  $('offline').textContent =
+    `pinup isn't running on port ${location.port}. Start it again and this page reconnects; edits made meanwhile are saved then.`
+  $('offline').hidden = !on
+  if (!on) {
+    reload().finally(() => pending && save())
+    if (!state.comments.off) comments.refresh()
   }
 }
 
@@ -181,7 +203,7 @@ async function write() {
 const KEEPALIVE = 60 << 10 // bytes of body, leaving room for the URL and headers
 const lastSave = () => JSON.stringify({ data, version: base.version })
 addEventListener('beforeunload', (e) => {
-  if (!pending || !canvasPath || (!saving && new Blob([lastSave()]).size <= KEEPALIVE)) return
+  if (!pending || !canvasPath || (!saving && !offline && new Blob([lastSave()]).size <= KEEPALIVE)) return
   save()
   e.preventDefault()
 })
@@ -214,7 +236,7 @@ async function reload() {
   if (!canvasPath) return
   if (saving) return void (recheck = true)
   const path = canvasPath
-  const c = await api(`/api/canvas?path=${encodeURIComponent(path)}`).catch((e) => toast(e.message))
+  const c = await api(`/api/canvas?path=${encodeURIComponent(path)}`).catch((e) => (e.offline ? setOffline(true) : toast(e.message)))
   if (!c || path !== canvasPath || c.version === base.version) return
   take(c)
   for (const id of [...selection]) if (!(data.nodes ?? []).some((n) => n.id === id)) selection.delete(id)
@@ -309,8 +331,8 @@ async function open(path) {
 
 for (const b of document.querySelectorAll('[data-set-tool]'))
   b.addEventListener('click', () => setTool(/** @type {any} */ (/** @type {HTMLElement} */ (b).dataset.setTool)))
-$('zoom-in').addEventListener('click', () => camera.zoomAt(1.25, stage.clientWidth / 2, stage.clientHeight / 2))
-$('zoom-out').addEventListener('click', () => camera.zoomAt(0.8, stage.clientWidth / 2, stage.clientHeight / 2))
+$('zoom-in').addEventListener('click', () => camera.glideAt(1.25, stage.clientWidth / 2, stage.clientHeight / 2))
+$('zoom-out').addEventListener('click', () => camera.glideAt(0.8, stage.clientWidth / 2, stage.clientHeight / 2))
 zoomLabel.addEventListener('click', () => fit(true))
 $('comments').addEventListener('click', () => {
   panel.hidden = !panel.hidden
@@ -333,9 +355,11 @@ addEventListener('keydown', (e) => {
   else if (key === 'c') setTool('comment')
   else if (e.key === '!' || (e.shiftKey && e.code === 'Digit1')) fit(true)
   else if (e.key === '@' || (e.shiftKey && e.code === 'Digit2')) fit(true, selection)
-  else if (e.shiftKey && e.code === 'Digit0') camera.zoomAt(1 / camera.z, stage.clientWidth / 2, stage.clientHeight / 2)
-  else if (key === '=' || key === '+') camera.zoomAt(1.25, stage.clientWidth / 2, stage.clientHeight / 2)
-  else if (key === '-') camera.zoomAt(0.8, stage.clientWidth / 2, stage.clientHeight / 2)
+  else if (e.shiftKey && e.code === 'Digit0') {
+    camera.stopGlide()
+    camera.zoomAt(1 / camera.z, stage.clientWidth / 2, stage.clientHeight / 2)
+  } else if (key === '=' || key === '+') camera.glideAt(1.25, stage.clientWidth / 2, stage.clientHeight / 2)
+  else if (key === '-') camera.glideAt(0.8, stage.clientWidth / 2, stage.clientHeight / 2)
   else if (key === 'escape') {
     if (comments.composer) comments.closeComposer()
     else if (interacting) setInteracting(null)
@@ -396,6 +420,9 @@ scene.filesOrigin = `${location.protocol}//${location.hostname}:${state.files}`
 setTool('select')
 
 const events = new EventSource('/api/events')
+// the stream drops when the server stops and reopens by itself once it's back
+events.addEventListener('error', () => setOffline(true))
+events.addEventListener('open', () => setOffline(false))
 events.addEventListener('message', (e) => {
   const msg = JSON.parse(e.data)
   if (msg.type !== 'changed') return

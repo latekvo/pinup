@@ -74,6 +74,15 @@ export async function cameraOf(page) {
   }
 }
 
+/**
+ * Waits for the zoom to show as label, and for the view to stop: a zoom glides over a few frames.
+ * @param {import('@playwright/test').Page} page @param {string} label
+ */
+export async function zoomed(page, label) {
+  await expect(page.locator('#zoom')).toHaveText(label)
+  await expect(page.locator('#stage')).not.toHaveClass(/moving/)
+}
+
 /** @param {import('@playwright/test').Page} page @param {App} app */
 export async function open(page, app) {
   // fitted to the 1200 x 800 viewport the demo is at 39%: its pages show as screenshots, below the 40% that makes them live

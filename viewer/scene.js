@@ -5,7 +5,7 @@ import { cssColor, edgePath, frameHeight, intersects, pageView, parseXywh, rectO
 import { markdown } from '../lib/markdown.js'
 
 const LIVE_SCALE = 0.4 // screen px per page px from which a page is live
-const SMALL_SCALE = 0.3 // device px per page px below which the quarter-size screenshot is enough
+const SMALL_SCALE = 0.25 // device px per page px up to which the quarter-size screenshot is sharp
 const LIVE_MAX = 12
 const THUMB_FETCHES = 3 // the browser has 6 connections per host; the event stream and API calls need the rest
 const LABEL_HEIGHT = 20 // screen px, as style.css draws a label
@@ -266,8 +266,8 @@ export class Scene {
     return { x: -cam.x / cam.z, y: -cam.y / cam.z, w: W / cam.z, h: H / cam.z }
   }
 
-  /** Which pages are live and which screenshot each shows, for the current view. */
-  lod() {
+  /** Which pages are live and which screenshot each shows, for the current view. @param {boolean} [live] whether to change what is live too */
+  lod(live = true) {
     const cam = this.app.camera
     const view = this.view()
     const near = { x: view.x - view.w / 4, y: view.y - view.h / 4, w: view.w * 1.5, h: view.h * 1.5 }
@@ -282,7 +282,8 @@ export class Scene {
       v.el.classList.toggle('far', !visible)
       const pv = this.page(n)
       if (!pv && n.type !== 'link') continue
-      if (pv && visible && !this.thumbsOff) this.thumb(v, cam.z * pv.k * dpr < SMALL_SCALE ? 'small' : 'full', false)
+      if (pv && visible && !this.thumbsOff) this.thumb(v, cam.z * pv.k * dpr <= SMALL_SCALE ? 'small' : 'full', false)
+      if (!live) continue
       const big = cam.z * (pv?.k ?? 1) >= LIVE_SCALE
       if (v.id === interacting || (visible && (big || (pv && this.thumbsOff)))) {
         const ox = Math.max(0, Math.min(r.x + r.w, view.x + view.w) - Math.max(r.x, view.x))
@@ -290,16 +291,17 @@ export class Scene {
         want.push({ v, area: v.id === interacting ? Infinity : ox * oy })
       }
     }
+    if (!live) return
     want.sort((a, b) => b.area - a.area)
-    const live = new Set(want.slice(0, LIVE_MAX).map((w) => w.v))
+    const shown = new Set(want.slice(0, LIVE_MAX).map((w) => w.v))
     for (const v of this.views.values()) {
-      if (v.iframe && !live.has(v)) {
+      if (v.iframe && !shown.has(v)) {
         v.iframe.remove()
         v.iframe = undefined
         v.el.classList.remove('live')
       }
     }
-    for (const v of live) if (!v.iframe) this.goLive(v)
+    for (const v of shown) if (!v.iframe) this.goLive(v)
     this.labels(view)
   }
 

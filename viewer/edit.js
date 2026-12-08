@@ -4,6 +4,8 @@ import { contains, rectOf } from '../lib/canvas.js'
 
 const GRID = 10 // moves and resizes go in steps of this many canvas px; Alt moves freely
 const DRAG = 3 // screen px a press moves before it is a drag
+const NOTCH = 1.15 // zoom per mouse wheel notch
+const PINCH = 0.01 // a pinch's px step d zooms by e^(-PINCH d)
 
 /** @typedef {import('../lib/canvas.js').CanvasNode} CanvasNode */
 
@@ -53,13 +55,22 @@ export function attach(app) {
       e.preventDefault()
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1
       const r = stage.getBoundingClientRect()
-      if (e.ctrlKey || e.metaKey)
-        camera.zoomAt(
-          Math.exp(-e.deltaY * unit * (e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 50 ? 0.01 : 0.002)),
-          e.clientX - r.left,
-          e.clientY - r.top,
-        )
-      else if (e.shiftKey && !e.deltaX) camera.pan(-e.deltaY * unit, 0)
+      const [sx, sy] = [e.clientX - r.left, e.clientY - r.top]
+      // A wheel notch comes as 6 lines (Firefox) or one px step of 100 or more (Chromium: 120 on Linux), and glides; a
+      // pinch or a touchpad sends a stream of small px steps, followed as they come, each at most a notch.
+      if (e.ctrlKey || e.metaKey) {
+        const max = Math.log(NOTCH)
+        if (e.deltaMode === 0 && Math.abs(e.deltaY) < 40) camera.zoomAt(Math.exp(Math.max(-max, Math.min(max, -e.deltaY * PINCH))), sx, sy)
+        else {
+          const notches =
+            e.deltaMode === 1
+              ? e.deltaY / 6
+              : e.deltaMode === 2
+                ? e.deltaY
+                : Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / 100))
+          camera.glideAt(NOTCH ** -notches, sx, sy)
+        }
+      } else if (e.shiftKey && !e.deltaX) camera.pan(-e.deltaY * unit, 0)
       else camera.pan(-e.deltaX * unit, -e.deltaY * unit)
     },
     { passive: false },
@@ -141,7 +152,7 @@ export function attach(app) {
       end = () => (marquee.hidden = true)
     } else if (target.closest('.handle')) {
       const { id: resized, width: w0, height: h0 } = grabbed
-      app.snapshot()
+      let snapped = false
       move = (ev) => {
         const n = nodeOf(resized)
         if (!n) return
@@ -149,12 +160,12 @@ export function attach(app) {
         let w = Math.max(GRID * 4, w0 + snap(p.x - at.x, ev.altKey))
         let hh = Math.max(GRID * 4, h0 + snap(p.y - at.y, ev.altKey))
         if (ev.shiftKey) hh = Math.max(GRID * 4, Math.round((w * h0) / w0))
+        if (n.width === w && n.height === hh) return
+        if (!snapped) app.snapshot()
+        snapped = true
         n.width = w
         n.height = hh
         app.changed()
-      }
-      end = (_, moved) => {
-        if (!moved) app.dropSnapshot()
       }
     } else {
       const n = grabbed
@@ -174,18 +185,18 @@ export function attach(app) {
       const origin = new Map(nodes.filter((m) => moving.has(m.id)).map((m) => [m.id, { x: m.x, y: m.y }]))
       let snapped = false
       move = (ev) => {
-        if (!snapped) app.snapshot()
-        snapped = true
         const p = world(ev)
         const dx = snap(p.x - at.x, ev.altKey)
         const dy = snap(p.y - at.y, ev.altKey)
-        for (const m of app.data().nodes ?? []) {
+        // within one grid step nothing changes: no save, no undo step
+        const carried = (app.data().nodes ?? []).flatMap((m) => {
           const o = origin.get(m.id)
-          if (o) {
-            m.x = o.x + dx
-            m.y = o.y + dy
-          }
-        }
+          return o ? [{ m, x: o.x + dx, y: o.y + dy }] : []
+        })
+        if (carried.every((c) => c.m.x === c.x && c.m.y === c.y)) return
+        if (!snapped) app.snapshot()
+        snapped = true
+        for (const c of carried) Object.assign(c.m, { x: c.x, y: c.y })
         app.changed()
       }
     }

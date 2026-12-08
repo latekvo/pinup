@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { serve } from '../../src/server.js'
+import { tempRepo } from '../helpers.js'
 import { cameraOf, expect, open, test } from './fixtures.js'
 
 const node = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ id) => page.locator(`.node[data-id="${id}"]`)
@@ -91,6 +93,89 @@ test('dragging a node changes its one line of the .canvas file, and Ctrl+Z puts 
   await page.keyboard.press('Control+z')
   await expect.poll(() => app.canvasText()).toBe(text)
   await expect(node(page, 'intro')).toHaveCSS('left', `${intro.x}px`)
+})
+
+test('a press that moves a node or a size by less than a grid step saves nothing and leaves nothing to undo', async ({ page, app }) => {
+  // at 100%, with the node in view: the 4 px below are under half the 10 px grid
+  const id = 'intro'
+  const at = nodeIn(app.read(), id)
+  await page.addInitScript((v) => localStorage.setItem('pinup:view:examples/demo.canvas', JSON.stringify(v)), {
+    x: 200 - at.x,
+    y: 200 - at.y,
+    z: 1,
+  })
+  await page.goto(app.origin)
+  await expect(page.locator('#zoom')).toHaveText('100%')
+  /** @type {string[]} */
+  const puts = []
+  page.on('request', (r) => r.method() === 'PUT' && puts.push(r.url()))
+  const text = app.canvasText()
+
+  const box = /** @type {{ x: number, y: number, width: number, height: number }} */ (await node(page, id).boundingBox())
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 4, box.y + box.height / 2, { steps: 2 })
+  await page.mouse.up()
+  const handle = /** @type {{ x: number, y: number, width: number, height: number }} */ (
+    await node(page, id).locator('.handle').boundingBox()
+  )
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + handle.width / 2 + 4, handle.y + handle.height / 2, { steps: 2 })
+  await page.mouse.up()
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(600) // a save goes 250 ms after the last edit
+  expect(puts).toEqual([])
+  expect(app.canvasText()).toBe(text)
+})
+
+test('while the server is down the page says so once and keeps edits, and saves them when it is back', async ({ page, app, cacheDir }) => {
+  await open(page, app)
+  const { z } = await cameraOf(page)
+  const intro = /** @type {import('../../lib/canvas.js').CanvasNode} */ (app.read().nodes?.find((n) => n.id === 'intro'))
+  await app.close()
+  const port = new URL(app.origin).port
+  await expect(page.locator('#offline')).toHaveText(
+    `pinup isn't running on port ${port}. Start it again and this page reconnects; edits made meanwhile are saved then.`,
+  )
+  await drag(page, 'intro', 100, 50)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))) // the comments ask again
+  await page.waitForTimeout(600)
+  expect(await page.locator('#toast').isVisible()).toBe(false) // as it is now: a toast hides itself after 6 s
+  // closing would lose the edit
+  expect(await leave(page)).toEqual({ left: false, dialogs: ['beforeunload'] })
+
+  const again = await serve({ path: app.dir, port: Number(port), cacheDir, log: () => {} })
+  try {
+    expect(again.origin).toBe(app.origin)
+    await expect(page.locator('#offline')).toBeHidden({ timeout: 2500 }) // the stream retries every second
+    await expect
+      .poll(() => app.read().nodes?.find((n) => n.id === 'intro'))
+      .toEqual({ ...intro, x: intro.x + snapped(100, z), y: intro.y + snapped(50, z) })
+  } finally {
+    await again.close()
+  }
+})
+
+test('a reconnect leaves comments that are off as they were, with the reason they are off', async ({ page, cacheDir }) => {
+  const repo = tempRepo({ examples: 'examples' }) // no GitHub remote
+  let server = await serve({ path: repo.dir, port: 0, cacheDir, log: () => {} })
+  try {
+    await page.goto(server.origin)
+    await page.click('#comments')
+    const off = page.locator('#panel .empty')
+    await expect(off).toContainText('Comments are off: ')
+    const reason = await off.textContent()
+    await server.close()
+    await expect(page.locator('#offline')).toBeVisible()
+    server = await serve({ path: repo.dir, port: Number(new URL(server.origin).port), cacheDir, log: () => {} })
+    await expect(page.locator('#offline')).toBeHidden()
+    await page.waitForTimeout(500)
+    await expect(off).toHaveText(/** @type {string} */ (reason))
+  } finally {
+    await server.close()
+    repo.remove()
+  }
 })
 
 test('editing a page on disk reloads its live frames', async ({ page, app }) => {

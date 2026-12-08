@@ -1,6 +1,6 @@
 {
   "name": "pinup-canvas",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Design canvases in git (JSON Canvas + HTML boards), comments in GitHub issues",
   "keywords": [
     "design",
