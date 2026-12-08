@@ -62,7 +62,7 @@ if (values.help) {
     } catch (e) {
       problems = [`not JSON: ${/** @type {Error} */ (e).message}`]
     }
-    const name = relative(process.cwd(), file)
+    const name = relative(process.cwd(), file).startsWith('..') ? file : relative(process.cwd(), file)
     if (problems.length) bad++
     console.log(problems.length ? `${name}:\n${problems.map((p) => `  ${p}`).join('\n')}` : `${name}: ok`)
   }

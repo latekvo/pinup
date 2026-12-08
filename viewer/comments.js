@@ -114,7 +114,11 @@ export class Comments {
         if (pv) {
           const p = pageToCanvas(n, pv, a)
           if (p) out.push(p)
-        } else if (f.kind === 'image') out.push({ x: n.x + Math.min(a.x, n.width), y: n.y + Math.min(a.y, n.height) })
+          continue
+        }
+        const iv = this.app.scene.imageView(n)
+        const p = iv && { x: n.x + iv.ox + a.x * iv.k, y: n.y + iv.oy + a.y * iv.k }
+        if (p && p.x >= n.x && p.y >= n.y && p.x <= n.x + n.width && p.y <= n.y + n.height) out.push(p)
       }
       return out
     }
@@ -223,8 +227,16 @@ export class Comments {
     const f = n && scene.file(n)
     const pv = n && scene.page(n)
     if (n && f && pv) return { canvas, file: f.path, node: n.id, ...canvasToPage(n, pv, p), context }
-    if (n && f?.kind === 'image' && f.exists)
-      return { canvas, file: f.path, node: n.id, x: Math.round(p.x - n.x), y: Math.round(p.y - n.y), context }
+    const iv = n && scene.imageView(n)
+    if (n && f && iv)
+      return {
+        canvas,
+        file: f.path,
+        node: n.id,
+        x: Math.round((p.x - n.x - iv.ox) / iv.k),
+        y: Math.round((p.y - n.y - iv.oy) / iv.k),
+        context,
+      }
     if (n) return { canvas, node: n.id, x: Math.round(p.x - n.x), y: Math.round(p.y - n.y), context }
     return { canvas, x: Math.round(p.x), y: Math.round(p.y), context }
   }
@@ -259,7 +271,8 @@ export class Comments {
     if (t && pan) {
       const [s] = this.spots(t)
       if (s) {
-        const { camera, stage } = { camera: this.app.camera, stage: this.els.stage }
+        const { camera } = this.app
+        const { stage } = this.els
         const z = Math.max(camera.z, 0.5)
         const W = stage.clientWidth - this.app.panelWidth()
         camera.animateTo(W / 2 - s.x * z, stage.clientHeight / 2 - s.y * z, z)
