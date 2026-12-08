@@ -120,12 +120,17 @@ let saving = false
 let pending = false
 let recheck = false
 
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let saveTimer
+
 function changed() {
   scene.render()
   renderSelection()
   comments.layout()
   pending = true
-  save()
+  // a drag is one write, once it rests
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(save, 250)
 }
 
 async function save() {
