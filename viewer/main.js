@@ -365,6 +365,7 @@ picker.replaceChildren(
 picker.hidden = state.canvases.length < 2
 $('where').textContent = state.repo ?? state.root
 if (state.thumbnails) scene.thumbsOff = state.thumbnails
+scene.filesOrigin = `${location.protocol}//${location.hostname}:${state.files}`
 setTool('select')
 
 const events = new EventSource('/api/events')

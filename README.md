@@ -63,4 +63,4 @@ Screenshots need Chromium for Playwright (`npx playwright install chromium`); wi
 
 ## The server
 
-`pinup` runs a server on 127.0.0.1 that serves the repository's files and talks to GitHub with your token. It answers only requests addressed to 127.0.0.1 or localhost (no DNS rebinding), refuses cross-site requests, and takes writes only from its own page.
+`pinup` runs two servers on 127.0.0.1: the viewer, which writes canvases and talks to GitHub with your token, and on another port (the next one when free) the repository's files, read-only. Boards are pages with scripts, so they load from the files server, a different origin: a board can't call the viewer's API or reach into the viewer. Both answer only requests addressed to 127.0.0.1 or localhost (no DNS rebinding) and refuse cross-site requests; the viewer takes writes only from its own page.

@@ -145,6 +145,8 @@ export async function serve(options = {}) {
   const watchers = new Map()
   /** @type {Set<string>} */
   let changed = new Set()
+  /** @type {Map<string, Set<string>>} each file served to a board, and the files whose requests named it as Referer */
+  const usedBy = new Map()
   /** @type {NodeJS.Timeout | undefined} */
   let flush
   /** @param {string} dir absolute */
@@ -156,6 +158,8 @@ export async function serve(options = {}) {
         changed.add(rel(join(dir, name.toString())))
         clearTimeout(flush)
         flush = setTimeout(() => {
+          // and every file that used a changed one, through stylesheets and scripts, so its frames reload
+          for (const p of changed) for (const user of usedBy.get(p) ?? []) changed.add(user)
           const paths = [...changed]
           changed = new Set()
           for (const res of clients) res.write(`data: ${JSON.stringify({ type: 'changed', paths })}\n\n`)
@@ -246,12 +250,8 @@ export async function serve(options = {}) {
    */
   const handle = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
-    let path
-    try {
-      path = decodeURIComponent(url.pathname)
-    } catch {
-      throw new HttpError(400, 'the path is not valid percent-encoding')
-    }
+    const path = safeDecode(url.pathname)
+    if (path === null) throw new HttpError(400, 'the path is not valid percent-encoding')
     const method = req.method ?? 'GET'
     /** @param {number} status @param {unknown} value */
     const json = (status, value) => {
@@ -268,11 +268,11 @@ export async function serve(options = {}) {
       res.end(readFileSync(file))
     }
 
-    // Only this machine's browser, on this server's own pages: the server can read the repository and post with the
-    // user's GitHub token, so a page from another site (directly or by DNS rebinding) must not reach it.
+    // Only this machine's browser, on this server's own pages: the server posts with the user's GitHub token and writes
+    // canvases, so a page from another site (directly or by DNS rebinding) must not reach it, and neither must a board,
+    // which is served from the files server's origin.
     const host = req.headers.host ?? ''
-    const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port
-    if (![`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(host)) return json(403, { error: 'unknown host' })
+    if (!viewerHosts.includes(host)) return json(403, { error: 'unknown host' })
     const site = req.headers['sec-fetch-site']
     if (site && site !== 'same-origin' && site !== 'none') return json(403, { error: 'cross-site request' })
     if (method !== 'GET' && (req.headers['x-pinup'] !== '1' || (req.headers.origin && req.headers.origin !== `http://${host}`)))
@@ -284,12 +284,6 @@ export async function serve(options = {}) {
       if (file.startsWith(join(TOOL, path.split('/')[1]) + sep) && existsSync(file) && statSync(file).isFile()) return sendFile(file)
       return json(404, { error: 'not found' })
     }
-    if (method === 'GET' && path.startsWith('/files/')) {
-      const file = abs(path.slice('/files/'.length))
-      if (!file || !existsSync(file) || !statSync(file).isFile()) return json(404, { error: 'not found' })
-      return sendFile(file)
-    }
-
     if (path === '/api/state' && method === 'GET')
       return json(200, {
         root: basename(root),
@@ -298,6 +292,7 @@ export async function serve(options = {}) {
         canvases: canvases(),
         comments: commentsOff ? { off: commentsOff } : { source: token?.source },
         thumbnails: thumbs.unavailable,
+        files: portOf(filesServer),
       })
 
     if (path === '/api/events' && method === 'GET') {
@@ -404,14 +399,55 @@ export async function serve(options = {}) {
     return json(404, { error: `no ${method} ${path}` })
   }
 
-  const server = createServer((req, res) => {
-    handle(req, res).catch((/** @type {any} */ e) => {
-      const status = e instanceof HttpError || e instanceof GitHubError ? e.status : 500
-      if (status === 500) log(`pinup: ${e.stack ?? e}`)
-      if (!res.headersSent) res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify({ error: e.message ?? String(e) }))
+  /**
+   * The repository's files, for the boards: on an origin of their own, so a script in a board can't reach the viewer or
+   * its API. Each request's Referer records which page or stylesheet used the file, so a change reloads the frames
+   * that use it.
+   * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res
+   */
+  const handleFiles = async (req, res) => {
+    const path = safeDecode(new URL(req.url ?? '/', 'http://x').pathname)
+    if (path === null) throw new HttpError(400, 'the path is not valid percent-encoding')
+    const port = portOf(filesServer)
+    const no = (/** @type {number} */ status, /** @type {string} */ error) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ error }))
+    }
+    if (!hostsOf(port).includes(req.headers.host ?? '')) return no(403, 'unknown host')
+    if (req.headers['sec-fetch-site'] === 'cross-site') return no(403, 'cross-site request')
+    if (req.method !== 'GET' && req.method !== 'HEAD') return no(405, 'only GET')
+    const r = path.startsWith('/files/') ? path.slice('/files/'.length) : null
+    const file = r === null ? null : abs(r)
+    if (!file || !existsSync(file) || !statSync(file).isFile()) return no(404, 'not found')
+    const from = req.headers.referer && URL.parse(req.headers.referer)
+    if (from && from.host === req.headers.host && from.pathname.startsWith('/files/')) {
+      const user = abs(safeDecode(from.pathname.slice('/files/'.length)) ?? '')
+      if (user) usedBy.set(rel(file), (usedBy.get(rel(file)) ?? new Set()).add(rel(user)))
+    }
+    const viewer = req.headers.origin
+    res.writeHead(200, {
+      'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'cache-control': 'no-cache',
+      // the viewer reads .md files
+      ...(viewer && viewerHosts.some((h) => viewer === `http://${h}`) ? { 'access-control-allow-origin': viewer, vary: 'origin' } : {}),
     })
-  })
+    res.end(req.method === 'HEAD' ? undefined : readFileSync(file))
+  }
+
+  /** @param {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<unknown>} h */
+  const listener = (h) =>
+    /** @type {import('node:http').RequestListener} */ (
+      (req, res) => {
+        h(req, res).catch((/** @type {any} */ e) => {
+          const status = e instanceof HttpError || e instanceof GitHubError ? e.status : 500
+          if (status === 500) log(`pinup: ${e.stack ?? e}`)
+          if (!res.headersSent) res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ error: e.message ?? String(e) }))
+        })
+      }
+    )
+  const server = createServer(listener(handle))
+  const filesServer = createServer(listener(handleFiles))
 
   const wanted = options.port ?? 4280
   await new Promise((done, fail) => {
@@ -422,12 +458,23 @@ export async function serve(options = {}) {
     })
     server.listen(wanted, '127.0.0.1', () => done(undefined))
   })
-  const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port
+  const port = portOf(server)
   const origin = `http://127.0.0.1:${port}`
-  thumbs = new Thumbnails({ cacheDir, root, origin, log })
+  const viewerHosts = hostsOf(port)
+  // next to the viewer's port when it is free, so a restarted server keeps an open viewer's frames working
+  await new Promise((done, fail) => {
+    filesServer.once('error', (/** @type {NodeJS.ErrnoException} */ e) => {
+      if (e.code === 'EADDRINUSE') filesServer.once('error', fail).listen(0, '127.0.0.1')
+      else fail(e)
+    })
+    filesServer.listen(wanted === 0 ? 0 : port + 1, '127.0.0.1', () => done(undefined))
+  })
+  const filesOrigin = `http://127.0.0.1:${portOf(filesServer)}`
+  thumbs = new Thumbnails({ cacheDir, root, origin: filesOrigin, log })
 
   return {
     origin,
+    filesOrigin,
     root,
     repo,
     label,
@@ -456,10 +503,26 @@ export async function serve(options = {}) {
       for (const w of watchers.values()) w.close()
       clearTimeout(flush)
       await thumbs.close()
-      const closed = new Promise((done) => server.close(done))
+      const closed = [server, filesServer].map((s) => new Promise((done) => s.close(done)))
       server.closeAllConnections()
-      await closed
+      filesServer.closeAllConnections()
+      await Promise.all(closed)
     },
+  }
+}
+
+/** @param {import('node:net').Server} server */
+const portOf = (server) => /** @type {import('node:net').AddressInfo} */ (server.address()).port
+
+/** @param {number} port @returns {string[]} the Host headers this machine's browser sends to the port */
+const hostsOf = (port) => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]
+
+/** @param {string} s @returns {string | null} */
+function safeDecode(s) {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return null
   }
 }
 

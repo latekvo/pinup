@@ -18,9 +18,6 @@ const LABEL_HEIGHT = 20 // screen px, as style.css draws a label
  *   thumbWant?: 'small' | 'full', thumbUrl?: string }} View
  */
 
-/** @param {string} path */
-export const fileUrl = (path) => `/files/${path.split('/').map(encodeURIComponent).join('/')}`
-
 /** @template {keyof HTMLElementTagNameMap} K @param {K} tag @param {string} [cls] */
 const h = (tag, cls) => {
   const el = document.createElement(tag)
@@ -42,6 +39,8 @@ export class Scene {
     this.views = new Map()
     /** @type {string | null} why pages show live instead of as screenshots, once a screenshot fails */
     this.thumbsOff = null
+    /** where the server serves the repository's files: an origin apart from the viewer's */
+    this.filesOrigin = ''
     /** @type {{ v: View, size: 'small' | 'full', reload: boolean }[]} */
     this.thumbQueue = []
     this.thumbFetches = 0
@@ -144,13 +143,18 @@ export class Scene {
       else if (n.type === 'group' && n.background) {
         const bg = this.app.files()[n.background]
         if (bg?.exists) {
-          body.style.backgroundImage = `url("${fileUrl(bg.path)}")`
+          body.style.backgroundImage = `url("${this.fileUrl(bg.path)}")`
           body.dataset.bg = n.backgroundStyle ?? 'cover'
         }
       } else if (n.type === 'file' && f && !f.exists) {
         body.append(Object.assign(h('div', 'card'), { textContent: `Missing: ${f.path}` }))
       } else if (f?.kind === 'image') {
-        const img = Object.assign(h('img'), { src: fileUrl(f.path), alt: '', draggable: false, decoding: /** @type {const} */ ('async') })
+        const img = Object.assign(h('img'), {
+          src: this.fileUrl(f.path),
+          alt: '',
+          draggable: false,
+          decoding: /** @type {const} */ ('async'),
+        })
         img.addEventListener('load', () => {
           this.place(v)
           this.app.imageLoaded()
@@ -158,7 +162,7 @@ export class Scene {
         v.img = img
         body.append(img)
       } else if (f?.kind === 'markdown') {
-        fetch(fileUrl(f.path))
+        fetch(this.fileUrl(f.path))
           .then((r) => r.text())
           .then((t) => {
             if (v.contentKey === contentKey) body.innerHTML = markdown(t)
@@ -166,7 +170,7 @@ export class Scene {
       } else if (f?.kind === 'html') {
         body.append(Object.assign(h('div', 'card placeholder'), { textContent: this.labelOf(n) }))
       } else if (n.type === 'file' && f) {
-        const a = Object.assign(h('a', 'card'), { href: fileUrl(f.path), target: '_blank', textContent: f.path })
+        const a = Object.assign(h('a', 'card'), { href: this.fileUrl(f.path), target: '_blank', textContent: f.path })
         body.append(a)
       } else if (n.type === 'link') {
         body.append(Object.assign(h('div', 'card placeholder'), { textContent: n.url ?? '' }))
@@ -337,7 +341,7 @@ export class Scene {
   goLive(v) {
     const n = v.node
     const f = this.file(n)
-    const src = n.type === 'link' ? n.url : f && fileUrl(f.path)
+    const src = n.type === 'link' ? n.url : f && this.fileUrl(f.path)
     if (!src) return
     const frame = Object.assign(h('iframe'), { src, tabIndex: -1, title: this.labelOf(n) })
     frame.addEventListener('load', () => frame.classList.add('ready'))
@@ -415,34 +419,29 @@ export class Scene {
     v.thumbWant = undefined
   }
 
+  /** @param {string} path repo-relative */
+  fileUrl(path) {
+    return `${this.filesOrigin}/files/${path.split('/').map(encodeURIComponent).join('/')}`
+  }
+
   /**
    * Reloads what shows a changed file: a page or image itself, or a page that loaded it (a stylesheet, a picture).
-   * @param {string[]} paths repo-relative
+   * @param {string[]} paths repo-relative: the files that changed and, from the server, every file that used one
    */
   refresh(paths) {
     const changed = new Set(paths)
-    const prefixes = paths.map((p) => `${location.origin}${fileUrl(p)}`)
     for (const v of this.views.values()) {
       const f = this.file(v.node)
       if (!f) continue
-      if (f.kind === 'image' && changed.has(f.path) && v.img) v.img.src = `${fileUrl(f.path)}?t=${Date.now()}`
+      if (f.kind === 'image' && changed.has(f.path) && v.img) v.img.src = `${this.fileUrl(f.path)}?t=${Date.now()}`
       if (f.kind === 'markdown' && changed.has(f.path)) {
         v.contentKey = ''
         this.update(v, v.node, f)
       }
       if (f.kind !== 'html') continue
-      let loaded = changed.has(f.path)
-      if (!loaded && v.iframe?.contentWindow) {
-        try {
-          const names = v.iframe.contentWindow.performance.getEntriesByType('resource').map((e) => e.name.split('?')[0])
-          loaded = names.some((name) => prefixes.includes(name))
-        } catch {
-          loaded = true // can't tell: reload
-        }
-      }
-      if (loaded && v.iframe) {
+      if (changed.has(f.path) && v.iframe) {
         v.iframe.classList.remove('ready')
-        v.iframe.src = `${fileUrl(f.path)}`
+        v.iframe.src = `${this.fileUrl(f.path)}`
       }
       // the server knows what each screenshot loaded: asking again costs a 304 when nothing it used changed
       if (v.thumbLevel && !this.thumbsOff) this.thumb(v, v.thumbLevel, true)

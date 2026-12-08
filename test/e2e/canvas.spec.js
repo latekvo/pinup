@@ -18,7 +18,7 @@ test('the canvas renders every node and edge', async ({ page, app }) => {
   await expect(node(page, 'intro').locator('strong')).toHaveText('C')
   await expect(node(page, 'notes').locator('h2')).toHaveText('Open questions')
   await expect(node(page, 'notes').locator('li.task input[checked]')).toHaveCount(1)
-  await expect(node(page, 'mark').locator('img')).toHaveAttribute('src', '/files/examples/mark.svg')
+  await expect(node(page, 'mark').locator('img')).toHaveAttribute('src', `${app.filesOrigin}/files/examples/mark.svg`)
   await expect(node(page, 'home').locator('.label')).toHaveText('Home')
   await expect(node(page, 'screens').locator('.label')).toHaveText('Screens')
   await expect(page.locator('.edge[data-id="e1"] text')).toHaveText('cropped')
@@ -46,7 +46,7 @@ test('zooming in past 40% makes the pages live and zooming out takes them down',
   await expect(page.locator('#zoom')).toHaveText('49%')
   await expect(node(page, 'home').locator('iframe.ready')).toHaveCount(1)
   await expect(node(page, 'home-grid').locator('iframe.ready')).toHaveCount(1)
-  await expect(node(page, 'home').locator('iframe')).toHaveAttribute('src', '/files/examples/home.html')
+  await expect(node(page, 'home').locator('iframe')).toHaveAttribute('src', `${app.filesOrigin}/files/examples/home.html`)
   // the cropped node's frame is the page shifted up by the crop
   await expect(node(page, 'home-grid').locator('iframe')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, -520)')
   await page.click('#zoom-out')
@@ -106,6 +106,33 @@ test('editing a page on disk reloads its live frames', async ({ page, app }) => 
   await expect(page.frameLocator('.node[data-id="home-grid"] iframe').locator('h1')).toHaveText('Edited on disk')
 })
 
+test("editing a page's stylesheet on disk reloads the frames of the page, not those of others", async ({ page, app }) => {
+  // beside home, in home-grid's place, a page using nothing home uses
+  writeFileSync(join(app.dir, 'examples/other.html'), '<!doctype html><meta name="viewport" content="width=1280"><h1>Other</h1>')
+  const data = app.read()
+  const nodes = data.nodes?.map(({ subpath, ...n }) =>
+    n.id === 'home-grid' ? { ...n, id: 'other', file: 'other.html' } : { ...n, subpath },
+  )
+  app.write({ ...data, nodes })
+  await open(page, app)
+  await page.click('#zoom-in')
+  for (const id of ['home', 'other']) await expect(node(page, id).locator('iframe.ready')).toHaveCount(1)
+  const mark = (/** @type {string} */ id) =>
+    page
+      .frameLocator(`.node[data-id="${id}"] iframe`)
+      .locator('body')
+      .evaluate((b) => b.setAttribute('data-kept', 'yes'))
+  await mark('home')
+  await mark('other')
+
+  const css = join(app.dir, 'examples/board.css')
+  writeFileSync(css, readFileSync(css, 'utf8') + '\nh1 { color: rgb(1, 2, 3) }\n')
+  const h1 = page.frameLocator('.node[data-id="home"] iframe').locator('h1')
+  await expect(h1).toHaveCSS('color', 'rgb(1, 2, 3)')
+  await expect(page.frameLocator('.node[data-id="home"] iframe').locator('body')).not.toHaveAttribute('data-kept')
+  await expect(page.frameLocator('.node[data-id="other"] iframe').locator('body')).toHaveAttribute('data-kept', 'yes')
+})
+
 test('a canvas changed on disk while a drag is being saved keeps both changes (409, then merge)', async ({ page, app }) => {
   await open(page, app)
   const before = app.read()
@@ -145,4 +172,36 @@ test('a canvas changed on disk while a drag is being saved keeps both changes (4
   await expect(node(page, 'theirs')).toHaveText('From another editor')
   await expect(node(page, 'mark')).toHaveCSS('left', '1500px')
   await expect(node(page, 'intro')).toHaveCSS('left', `${moved.x}px`)
+})
+
+test("a board's script can't use the API or read the viewer, though it runs live on the canvas", async ({ page, app }) => {
+  const script = `
+    const out = []
+    const attempt = async (name, request) => {
+      try {
+        out.push(name + ' ' + (await request()).status)
+      } catch {
+        out.push(name + ' blocked')
+      }
+    }
+    const post = { method: 'POST', headers: { 'x-pinup': '1', 'content-type': 'application/json' }, body: '{"text":"x"}' }
+    await attempt('state', () => fetch('${app.origin}/api/state'))
+    await attempt('post', () => fetch('${app.origin}/api/threads', post))
+    await attempt('no-cors', () => fetch('${app.origin}/api/threads', { method: 'POST', mode: 'no-cors', body: post.body }))
+    try {
+      out.push('viewer ' + top.document.title)
+    } catch {
+      out.push('viewer blocked')
+    }
+    document.querySelector('h1').textContent = out.join(', ')`
+  writeFileSync(
+    join(app.dir, 'examples/home.html'),
+    `<!doctype html><meta name="viewport" content="width=1280"><h1>running</h1><script type="module">${script}</script>`,
+  )
+  await open(page, app)
+  await page.click('#zoom-in')
+  await expect(page.frameLocator('.node[data-id="home"] iframe').locator('h1')).toHaveText(
+    'state blocked, post blocked, no-cors 0, viewer blocked',
+  )
+  expect(app.fake.issues).toEqual([])
 })

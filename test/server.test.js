@@ -34,6 +34,8 @@ let cacheDir
 let secret
 /** @type {number} */
 let port
+/** @type {number} */
+let filesPort
 
 before(async () => {
   fake = await fakeGitHub()
@@ -56,6 +58,7 @@ before(async () => {
   cacheDir = mkdtempSync(join(tmpdir(), 'pinup-cache-'))
   app = await serve({ path: repo.dir, port: 0, cacheDir, log: () => {} })
   port = Number(new URL(app.origin).port)
+  filesPort = Number(new URL(app.filesOrigin).port)
 })
 
 after(async () => {
@@ -81,12 +84,13 @@ async function api(path, { method = 'GET', body } = {}) {
 
 /**
  * A request with exactly these headers and path, which fetch would normalise or refuse to send.
- * @param {string} path @param {{ method?: string, headers?: Record<string, string>, body?: unknown }} [options]
+ * @param {string} path @param {{ method?: string, headers?: Record<string, string>, body?: unknown, to?: number }} [options]
+ *   `to`: the port, by default the viewer's
  * @returns {Promise<{ status: number | undefined, headers: import('node:http').IncomingHttpHeaders, text: string }>}
  */
-function raw(path, { method = 'GET', headers = {}, body } = {}) {
+function raw(path, { method = 'GET', headers = {}, body, to = port } = {}) {
   return new Promise((done, fail) => {
-    const req = request({ host: '127.0.0.1', port, path, method, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+    const req = request({ host: '127.0.0.1', port: to, path, method, headers: { host: `127.0.0.1:${to}`, ...headers } }, (res) => {
       let text = ''
       res.setEncoding('utf8')
       res.on('data', (c) => (text += c))
@@ -100,7 +104,7 @@ function raw(path, { method = 'GET', headers = {}, body } = {}) {
 const sha1 = (/** @type {string} */ s) => createHash('sha1').update(s).digest('hex').slice(0, 12)
 const read = (/** @type {string} */ rel) => readFileSync(join(repo.dir, rel), 'utf8')
 
-test('GET /api/state names the repository, the label, every canvas and where the token came from', async () => {
+test('GET /api/state names the repository, the label, every canvas, where the token came from and the files port', async () => {
   const { status, json } = await api('/api/state')
   assert.equal(status, 200)
   assert.deepEqual(json, {
@@ -110,6 +114,7 @@ test('GET /api/state names the repository, the label, every canvas and where the
     canvases: ['board.canvas', 'spaced.canvas'],
     comments: { source: 'GH_TOKEN' },
     thumbnails: null,
+    files: filesPort,
   })
 })
 
@@ -196,8 +201,8 @@ test('PUT /api/canvas refuses data that is not a JSON object and leaves the file
   assert.equal(read('board.canvas'), onDisk)
 })
 
-test('GET /files/ serves a file in the repository with its type', async () => {
-  const res = await raw('/files/page.html')
+test('GET /files/ serves a file in the repository with its type, on the files port', async () => {
+  const res = await raw('/files/page.html', { to: filesPort })
   assert.equal(res.status, 200)
   assert.equal(res.headers['content-type'], 'text/html; charset=utf-8')
   assert.equal(res.text, PAGE)
@@ -221,7 +226,7 @@ test('GET /files/ refuses anything outside the repository and anything in .git',
     '/files/sub/..%2f.git%2fconfig',
   ]
   for (const path of paths) {
-    const res = await raw(path)
+    const res = await raw(path, { to: filesPort })
     assert.equal(res.status, 404, path)
     assert.ok(!res.text.includes(SECRET), path)
     assert.ok(!res.text.includes('[core]'), path)
@@ -231,8 +236,12 @@ test('GET /files/ refuses anything outside the repository and anything in .git',
 })
 
 test('a path that is not valid percent-encoding is a bad request', async () => {
-  for (const path of ['/files/%E0%A4%A', '/files/%', '/api/canvas%zz']) {
-    const res = await raw(path)
+  for (const [path, to] of /** @type {[string, number][]} */ ([
+    ['/files/%E0%A4%A', filesPort],
+    ['/files/%', filesPort],
+    ['/api/canvas%zz', port],
+  ])) {
+    const res = await raw(path, { to })
     assert.equal(res.status, 400, path)
     assert.equal(JSON.parse(res.text).error, 'the path is not valid percent-encoding')
   }
@@ -273,7 +282,32 @@ test('a request another site started is refused', async () => {
   for (const site of ['same-origin', 'none'])
     assert.equal((await raw('/api/state', { headers: { 'sec-fetch-site': site } })).status, 200, site)
   // a page another site serves can't read the repository's files either
-  assert.equal((await raw('/files/page.html', { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403)
+  assert.equal((await raw('/files/page.html', { to: filesPort, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403)
+})
+
+test("the boards are served apart from the viewer, so a board's script can't reach the API", async () => {
+  assert.equal((await raw('/files/page.html')).status, 404)
+  // what a board's fetch of the API sends: the files origin is the same site, not the same origin
+  const board = { 'sec-fetch-site': 'same-site', origin: app.filesOrigin, 'x-pinup': '1', 'content-type': 'application/json' }
+  assert.equal((await raw('/api/state', { headers: board })).status, 403)
+  assert.equal((await raw('/api/threads', { method: 'POST', headers: board, body: { text: 'x' } })).status, 403)
+  assert.equal(fake.issues.length, 0)
+  // and the files port is only files, only read
+  assert.equal((await raw('/api/state', { to: filesPort })).status, 404)
+  assert.equal((await raw('/files/page.html', { to: filesPort, method: 'PUT', body: 'x' })).status, 405)
+  assert.equal((await raw('/files/page.html', { to: filesPort, headers: { host: 'evil.example' } })).status, 403)
+  assert.equal(read('page.html'), PAGE)
+})
+
+test('the viewer, and only the viewer, may read a file it fetches (CORS)', async () => {
+  for (const origin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`]) {
+    const res = await raw('/files/notes.md', { to: filesPort, headers: { origin, 'sec-fetch-site': 'same-site' } })
+    assert.equal(res.headers['access-control-allow-origin'], origin)
+  }
+  for (const origin of ['http://evil.example', `http://127.0.0.1:${filesPort}`, `http://127.0.0.1:${port + 7}`]) {
+    const res = await raw('/files/notes.md', { to: filesPort, headers: { origin } })
+    assert.equal(res.headers['access-control-allow-origin'], undefined, origin)
+  }
 })
 
 test('a write without x-pinup: 1 or from another origin is refused', async () => {
@@ -384,7 +418,7 @@ test('GET /api/me says who is signed in and whether they can pin', async () => {
   assert.deepEqual(json, { login: 'octo', avatarUrl: 'https://avatars.example/octo', url: 'https://github.com/octo', canPin: true })
 })
 
-test('GET /api/events sends a changed event naming each file changed on disk', async () => {
+test('GET /api/events sends a changed event naming each file changed on disk, and each page that used one', async () => {
   const ctrl = new AbortController()
   const res = await fetch(app.origin + '/api/events', { signal: ctrl.signal })
   assert.equal(res.headers.get('content-type'), 'text/event-stream')
@@ -395,7 +429,9 @@ test('GET /api/events sends a changed event naming each file changed on disk', a
   const paths = new Set()
   /** @type {NodeJS.Timeout | undefined} */
   let timer
-  const deadline = new Promise((_, fail) => (timer = setTimeout(() => fail(new Error(`no event naming both files: ${[...paths]}`)), 3000)))
+  const deadline = new Promise(
+    (_, fail) => (timer = setTimeout(() => fail(new Error(`no event naming all four files: ${[...paths]}`)), 3000)),
+  )
   try {
     /** @param {(text: string) => boolean} until */
     const readUntil = async (until) => {
@@ -406,6 +442,9 @@ test('GET /api/events sends a changed event naming each file changed on disk', a
       }
     }
     await readUntil((b) => b.includes(': connected\n\n'))
+    // page.html's stylesheet, as the browser asks for it
+    await raw('/files/page.css', { to: filesPort, headers: { referer: `${app.filesOrigin}/files/page.html` } })
+    writeFileSync(join(repo.dir, 'page.css'), 'body { color: blue }\n')
     writeFileSync(join(repo.dir, 'live.html'), '<p>changed</p>\n')
     writeFileSync(join(repo.dir, 'board.canvas'), read('board.canvas'))
     await readUntil((b) => {
@@ -414,14 +453,15 @@ test('GET /api/events sends a changed event naming each file changed on disk', a
         assert.equal(msg.type, 'changed')
         for (const p of msg.paths) paths.add(p)
       }
-      return paths.has('live.html') && paths.has('board.canvas')
+      return ['live.html', 'board.canvas', 'page.css', 'page.html'].every((p) => paths.has(p))
     })
   } finally {
     clearTimeout(timer)
     ctrl.abort()
     await reader.cancel().catch(() => {})
   }
-  assert.ok(paths.has('live.html') && paths.has('board.canvas'))
+  // page.html isn't written: it is there because its stylesheet is
+  for (const p of ['live.html', 'board.canvas', 'page.css', 'page.html']) assert.ok(paths.has(p), p)
 })
 
 test('comments are off on a repository without a GitHub remote', async () => {
