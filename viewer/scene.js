@@ -32,7 +32,8 @@ export class Scene {
   /**
    * @param {{ stage: HTMLElement, nodes: HTMLElement, edges: SVGSVGElement }} els
    * @param {{ camera: import('./camera.js').Camera, data: () => import('../lib/canvas.js').Canvas,
-   *   files: () => Record<string, FileInfo>, interacting: () => string | null, toast: (msg: string) => void }} app
+   *   files: () => Record<string, FileInfo>, interacting: () => string | null, toast: (msg: string) => void,
+   *   imageLoaded: () => void }} app
    */
   constructor(els, app) {
     this.els = els
@@ -58,6 +59,23 @@ export class Scene {
   page(n) {
     const f = this.file(n)
     return f?.kind === 'html' && f.exists ? pageView(n, f.width) : null
+  }
+
+  /**
+   * How an image node shows its image once loaded: canvas units per image px, and where the image's (0, 0) sits in the node.
+   * @param {CanvasNode} n
+   */
+  imageView(n) {
+    const img = this.views.get(n.id)?.img
+    if (this.file(n)?.kind !== 'image' || !img?.naturalWidth || !img.naturalHeight) return null
+    const crop = parseXywh(n.subpath)
+    if (crop) {
+      const k = n.width / crop.w
+      return { k, ox: -crop.x * k, oy: -crop.y * k }
+    }
+    // object-fit: contain
+    const k = Math.min(n.width / img.naturalWidth, n.height / img.naturalHeight)
+    return { k, ox: (n.width - img.naturalWidth * k) / 2, oy: (n.height - img.naturalHeight * k) / 2 }
   }
 
   /** @param {CanvasNode} n */
@@ -133,7 +151,10 @@ export class Scene {
         body.append(Object.assign(h('div', 'card'), { textContent: `Missing: ${f.path}` }))
       } else if (f?.kind === 'image') {
         const img = Object.assign(h('img'), { src: fileUrl(f.path), alt: '', draggable: false, decoding: /** @type {const} */ ('async') })
-        img.addEventListener('load', () => this.place(v))
+        img.addEventListener('load', () => {
+          this.place(v)
+          this.app.imageLoaded()
+        })
         v.img = img
         body.append(img)
       } else if (f?.kind === 'markdown') {

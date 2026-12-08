@@ -71,7 +71,8 @@ const camera = new Camera(() => {
 
 const scene = new Scene(
   { stage, nodes: $('nodes'), edges: /** @type {any} */ ($('edges')) },
-  { camera, data: () => data, files: () => files, interacting: () => interacting, toast },
+  // pins on an image wait for its size
+  { camera, data: () => data, files: () => files, interacting: () => interacting, toast, imageLoaded: () => comments.layout() },
 )
 
 const comments = new Comments(
