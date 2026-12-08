@@ -117,8 +117,8 @@ export async function serve(options = {}) {
   /** @param {string} p absolute */
   const inside = (p) => (p === root || p.startsWith(root + sep)) && !relative(root, p).split(sep).includes('.git')
   /**
-   * @param {string} r @returns {string | null} the absolute path of a repo-relative path, if it stays inside, symlinks
-   *   followed: a committed link to / would otherwise serve the whole disk
+   * @param {string} r @returns {string | null} the absolute path of a repo-relative path, if it stays inside with
+   *   symlinks followed (a committed link to / would serve the whole disk)
    */
   const abs = (r) => {
     const p = resolve(root, r)
@@ -151,7 +151,7 @@ export async function serve(options = {}) {
       ? 'no GitHub token: run `gh auth login`, or set GH_TOKEN'
       : null
 
-  // live reload: watch the directories the canvases and their files live in
+  // live reload
   /** @type {Set<import('node:http').ServerResponse>} */
   const clients = new Set()
   /** @type {Map<string, import('node:fs').FSWatcher>} */
@@ -171,7 +171,7 @@ export async function serve(options = {}) {
         changed.add(rel(join(dir, name.toString())))
         clearTimeout(flush)
         flush = setTimeout(() => {
-          // and every file that used a changed one, through stylesheets and scripts, so its frames reload
+          // and every file that used one (by Referer, through stylesheets), so its frames reload
           for (const p of changed) for (const user of usedBy.get(p) ?? []) changed.add(user)
           const paths = [...changed]
           changed = new Set()
@@ -184,7 +184,7 @@ export async function serve(options = {}) {
       })
       watchers.set(dir, w)
     } catch {
-      // a directory that vanished between the check and the watch
+      // vanished since the check, or unreadable
     }
   }
   /** @param {string} dir absolute */
@@ -194,7 +194,7 @@ export async function serve(options = {}) {
     try {
       entries = readdirSync(dir, { withFileTypes: true })
     } catch {
-      return // unreadable, as findCanvases skips it
+      return // unreadable
     }
     for (const e of entries) if (e.isDirectory() && !SKIP.has(e.name) && !e.name.startsWith('.')) watchTree(join(dir, e.name))
   }
@@ -292,9 +292,8 @@ export async function serve(options = {}) {
       res.end(readFileSync(file))
     }
 
-    // Only this machine's browser, on this server's own pages: the server posts with the user's GitHub token and writes
-    // canvases, so a page from another site (directly or by DNS rebinding) must not reach it, and neither must a board,
-    // which is served from the files server's origin.
+    // Only this machine's browser on the viewer's own pages: the server writes canvases and posts with the user's
+    // GitHub token, so no other site (directly or by DNS rebinding) may reach it, nor a board (the files origin).
     const host = req.headers.host ?? ''
     if (!viewerHosts.includes(host)) return json(403, { error: 'unknown host' })
     const site = req.headers['sec-fetch-site']
@@ -432,9 +431,8 @@ export async function serve(options = {}) {
   }
 
   /**
-   * The repository's files, for the boards: on an origin of their own, so a script in a board can't reach the viewer or
-   * its API. Each request's Referer records which page or stylesheet used the file, so a change reloads the frames
-   * that use it.
+   * The repository's files, for the boards: on an origin of their own, so a board's script can't reach the viewer or
+   * its API. Each request's Referer records which page or stylesheet used the file, for live reload.
    * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res
    */
   const handleFiles = async (req, res) => {

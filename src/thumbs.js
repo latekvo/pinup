@@ -1,8 +1,6 @@
-// Screenshots of the pages on a canvas, so a zoomed-out canvas of dozens of boards shows images instead of loading
-// dozens of live pages. One screenshot per (file, viewport width), at full size and a quarter, cached on disk with
-// the hash of every local file the page loaded: a change to the page, its stylesheet or an image renders it again.
-// A page whose layout depends on the viewport's height (vh, a footer fixed to the bottom) gets one per height too,
-// laid out at the height of the frame showing it, so the screenshot and the live frame agree.
+// Screenshots of pages, so a zoomed-out canvas shows images instead of dozens of live pages. One per page and viewport
+// width, at full and quarter size, cached with the hash of every local file the page loaded. A page whose layout
+// depends on the viewport height (vh, a footer fixed to the bottom) gets one per frame height, matching its live frame.
 
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, statSync, writeFileSync, renameSync } from 'node:fs'
@@ -86,8 +84,8 @@ export class Thumbnails {
   get(rel, width, height, urgent = false) {
     const hit = this.cached(rel, width, height)
     if (hit) return Promise.resolve(hit)
-    // one render of a page at a width at a time: the frames cropping one page have as many heights, and most pages
-    // come out the same at any of them
+    // one render per page and width at a time: a page's crops ask at their own heights, and most pages lay out the
+    // same at any
     const key = `${rel}\0${width}`
     const running = this.pending.get(key)
     if (running) {

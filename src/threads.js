@@ -1,6 +1,5 @@
-// Comment threads stored as GitHub issues: one issue per thread, carrying a label; its replies are the issue's
-// comments; resolving closes it. Where the thread is pinned lives in the issue body, below the comment, as a
-// readable line plus a hidden JSON anchor (docs/threads.md).
+// Comment threads as GitHub issues: one labelled issue per thread, replies are its comments, resolving closes it.
+// Where it is pinned ends the issue body, as a readable line and a hidden JSON anchor (docs/threads.md).
 
 import { GitHubError } from './github.js'
 
