@@ -116,7 +116,8 @@ function setTool(t) {
 
 // saving: one write at a time, each against the version it was based on
 
-let saving = false
+/** @type {Promise<void> | null} the save running, which goes on while edits keep coming */
+let saving = null
 let pending = false
 let recheck = false
 
@@ -133,10 +134,18 @@ function changed() {
   saveTimer = setTimeout(save, 250)
 }
 
-async function save() {
-  if (saving || !canvasPath) return
-  saving = true
+function save() {
+  clearTimeout(saveTimer)
+  saving ??= write().finally(() => {
+    saving = null
+    if (recheck) reload()
+  })
+  return saving
+}
+
+async function write() {
   const path = canvasPath
+  if (!path) return
   try {
     while (pending && path === canvasPath) {
       pending = false
@@ -162,11 +171,19 @@ async function save() {
     }
   } catch (e) {
     toast(`Not saved: ${/** @type {Error} */ (e).message}`)
-  } finally {
-    saving = false
-    if (recheck) reload()
   }
 }
+
+// an edit made just before the page closes still reaches the file
+addEventListener('pagehide', () => {
+  if (!pending || !canvasPath) return
+  fetch(`/api/canvas?path=${encodeURIComponent(canvasPath)}`, {
+    method: 'PUT',
+    keepalive: true,
+    headers: { 'x-pinup': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ data, version: base.version }),
+  })
+})
 
 /** The canvas changed on disk: take it, keeping any edit not yet saved. */
 async function reload() {
@@ -225,6 +242,7 @@ function fit(animate, only) {
 
 /** @param {string} path */
 async function open(path) {
+  await save() // the canvas being left keeps its last edit
   let c
   try {
     c = await api(`/api/canvas?path=${encodeURIComponent(path)}`)
