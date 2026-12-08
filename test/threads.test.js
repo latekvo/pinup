@@ -134,8 +134,26 @@ describe('Threads against GitHub', () => {
     assert.equal(fake.issues.length, 0)
   })
 
-  test('an issue GitHub opened without the label is an error naming it', async () => {
+  test('an issue GitHub opened without the label gets it added after, which takes triage', async () => {
     fake.settings.dropLabels = true
+    fake.settings.permissions = { pull: true, triage: true, push: false }
+    const t = await create('labelled after')
+    assert.deepEqual(fake.issues[0].labels, [LABEL])
+    assert.deepEqual(
+      calls('POST', /^\/repos\/acme\/demo\/issues\/1\/labels$/).map((r) => [r.status, r.body]),
+      [[200, { labels: [LABEL] }]],
+    )
+    assert.equal(t.number, 1)
+    assert.deepEqual(t.anchor, onPage)
+    assert.deepEqual(
+      (await threads.list()).map((x) => x.number),
+      [1],
+    )
+  })
+
+  test('an issue GitHub opened without the label, for a user without triage, is an error naming it', async () => {
+    fake.settings.dropLabels = true
+    fake.settings.permissions = { pull: true, triage: false, push: false }
     const err = await create('unlabelled').then(
       () => null,
       (e) => e,
@@ -144,8 +162,9 @@ describe('Threads against GitHub', () => {
     assert.equal(err.status, 403)
     assert.equal(
       err.message,
-      'GitHub made issue #1 but dropped its label "design-comment", which takes triage access to the repository; without the label the thread is not listed',
+      'GitHub made issue #1 but not its label "design-comment", which takes triage access to the repository; without the label the thread is not listed',
     )
+    assert.deepEqual(fake.issues[0].labels, [])
   })
 
   test('list skips pull requests and issues without the label, and keeps resolved threads', async () => {

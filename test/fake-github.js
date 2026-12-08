@@ -44,7 +44,8 @@ const sha = (/** @type {string} */ s) => createHash('sha1').update(s).digest('he
 /**
  * @param {{ owner?: string, name?: string, token?: string, login?: string,
  *   permissions?: Record<string, boolean>, dropLabels?: boolean }} [options]
- *   dropLabels: create issues without the labels asked for, as GitHub does for a user without triage access
+ *   dropLabels: create issues without the labels asked for, as GitHub does for a user without push access; labelling an
+ *   issue afterwards takes triage
  */
 export async function fakeGitHub(options = {}) {
   const { owner = 'acme', name = 'demo', token = 'fake', login = 'octo' } = options
@@ -186,6 +187,16 @@ export async function fakeGitHub(options = {}) {
         comments.splice(comments.indexOf(c), 1)
         return { status: 204 }
       }
+    }
+    if ((p = /^\/issues\/(\d+)\/labels$/.exec(rest)) && method === 'POST') {
+      const n = Number(p[1])
+      const issue = issues.find((i) => i.number === n)
+      if (!issue) return { status: 404, body: { message: 'Not Found' } }
+      if (!settings.permissions.triage && !settings.permissions.push)
+        return { status: 403, body: { message: 'Resource not accessible by personal access token' } }
+      for (const l of r.body.labels) if (!issue.labels.includes(l)) issue.labels.push(l)
+      issue.updated_at = now()
+      return { status: 200, body: issue.labels.map((l) => ({ name: l, color: labels.get(l)?.color ?? 'ededed' })) }
     }
     if ((p = /^\/issues\/(\d+)(\/comments)?$/.exec(rest))) {
       const n = Number(p[1])
