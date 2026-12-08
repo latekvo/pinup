@@ -1,7 +1,21 @@
 {
   "name": "pinup-canvas",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Design canvases in git (JSON Canvas + HTML boards), comments in GitHub issues",
+  "keywords": [
+    "design",
+    "canvas",
+    "json-canvas",
+    "github-issues",
+    "comments",
+    "html"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/latekvo/pinup.git"
+  },
+  "homepage": "https://github.com/latekvo/pinup#readme",
+  "bugs": "https://github.com/latekvo/pinup/issues",
   "type": "module",
   "bin": {
     "pinup": "bin/pinup.js"

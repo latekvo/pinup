@@ -3,11 +3,14 @@
 // depends on the viewport height (vh, a footer fixed to the bottom) gets one per frame height, matching its live frame.
 
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, statSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { MAX_PAGE_HEIGHT } from '../lib/canvas.js'
 
 const VERSION = 2 // bump when a render would come out different for the same files
+// the version pinup runs: another Playwright may expect another Chromium build
+const PLAYWRIGHT = createRequire(import.meta.url)('playwright/package.json').version
 const SMALL = 4 // the small image's width is the page's over this
 const PAGES = 3
 
@@ -136,7 +139,7 @@ export class Thumbnails {
         .catch((e) => {
           this.browser = null
           this.unavailable = /Executable doesn't exist|install/i.test(String(e))
-            ? 'Chromium for Playwright is not installed: run `npx playwright install chromium`'
+            ? `Chromium for Playwright is not installed: run \`npx playwright@${PLAYWRIGHT} install chromium\``
             : `Playwright could not start Chromium: ${String(e.message ?? e).split('\n')[0]}`
           throw new Error(this.unavailable)
         })

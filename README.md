@@ -3,7 +3,8 @@
 A design canvas that lives in your repository. Boards are plain HTML pages, the canvas that lays them out is a [JSON Canvas](https://jsoncanvas.org/spec/1.0/) file, and comments pinned on the boards are GitHub issues. Everything is a file or an issue: reviewed in pull requests, kept in history, edited in any editor.
 
 ```sh
-npx --allow-git=root github:latekvo/pinup path/to/designs   # opens every .canvas under the path
+npx pinup-canvas path/to/designs   # opens every .canvas under the path
+npm install --global pinup-canvas  # or install it: the command is pinup
 ```
 
 ![The demo canvas with a comment thread open](docs/demo.png)
@@ -51,7 +52,7 @@ pinup threads [path]   list the comment threads (--state open|closed|all, --json
 
 Comments use `GH_TOKEN`, `GITHUB_TOKEN` or the GitHub CLI's login (`gh auth login`). Pinning a new comment takes triage access to the repository (the label needs it); replying takes what commenting on an issue takes. Private repositories work: comments go only to the GitHub API, with your own token.
 
-Screenshots need Chromium for Playwright (`npx playwright install chromium`); without it every board shows live, up to 12 at a time. They are cached in `~/.cache/pinup`, keyed by the hash of every local file the page loaded.
+Screenshots need Chromium for Playwright (pinup prints the command that installs it); without it every board shows live, up to 12 at a time. They are cached in `~/.cache/pinup`, keyed by the hash of every local file the page loaded.
 
 ## The server
 
