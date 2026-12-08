@@ -3,7 +3,7 @@
 A design canvas that lives in your repository. Boards are plain HTML pages, the canvas that lays them out is a [JSON Canvas](https://jsoncanvas.org/spec/1.0/) file, and comments pinned on the boards are GitHub issues. Everything is a file or an issue: reviewed in pull requests, kept in history, edited in any editor.
 
 ```sh
-npx github:latekvo/pinup path/to/designs     # opens every .canvas under the path
+npx --allow-git=root github:latekvo/pinup path/to/designs   # opens every .canvas under the path
 ```
 
 ![The demo canvas with a comment thread open](docs/demo.png)
