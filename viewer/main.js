@@ -176,14 +176,23 @@ async function write() {
   }
 }
 
-// an edit made just before the page closes still reaches the file
+// An edit made just before the page closes still reaches the file, as a keepalive request. Chromium refuses one over
+// 64 KiB, URL and headers included, and one sent behind a save in flight holds the version that save replaces (a 409):
+// then the page starts the save and asks before closing ("Leave site?"), finishing the save if the user stays.
+const KEEPALIVE = 60 << 10 // bytes of body, leaving room for the URL and headers
+const lastSave = () => JSON.stringify({ data, version: base.version })
+addEventListener('beforeunload', (e) => {
+  if (!pending || !canvasPath || (!saving && new Blob([lastSave()]).size <= KEEPALIVE)) return
+  save()
+  e.preventDefault()
+})
 addEventListener('pagehide', () => {
   if (!pending || !canvasPath) return
   fetch(`/api/canvas?path=${encodeURIComponent(canvasPath)}`, {
     method: 'PUT',
     keepalive: true,
     headers: { 'x-pinup': '1', 'content-type': 'application/json' },
-    body: JSON.stringify({ data, version: base.version }),
+    body: lastSave(),
   })
 })
 

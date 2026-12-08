@@ -328,3 +328,63 @@ test('Ctrl+Z undoes my own steps, not a change made on disk since, and Ctrl+Shif
   await expect.poll(() => app.read()).toEqual(withNode(theirs, 'intro', { y: intro.y }))
   await expect(node(page, 'mark')).toHaveCSS('left', '1500px')
 })
+
+/**
+ * Opens the canvas with its timers stopped once it shows, so an edit stays unsaved (the save waits for edits to rest)
+ * until the page closes. @param {import('@playwright/test').Page} page @param {import('./fixtures.js').App} app
+ */
+async function openStopped(page, app) {
+  await page.clock.install()
+  await open(page, app)
+  await page.clock.pauseAt(Date.now() + 1000)
+}
+
+/** Leaves the page, answering a "Leave site?" with stay. @param {import('@playwright/test').Page} page */
+async function leave(page) {
+  /** @type {string[]} */
+  const dialogs = []
+  page.on('dialog', (d) => {
+    dialogs.push(d.type())
+    d.dismiss()
+  })
+  const left = await page.goto('about:blank').then(
+    () => true,
+    () => false,
+  )
+  return { left, dialogs }
+}
+
+test('an edit made just before the page closes reaches the file', async ({ page, app }) => {
+  await openStopped(page, app)
+  const mark = nodeIn(app.read(), 'mark')
+  await node(page, 'mark').click()
+  await page.keyboard.press('ArrowRight')
+  expect(await leave(page)).toEqual({ left: true, dialogs: [] })
+  await expect.poll(() => nodeIn(app.read(), 'mark').x).toBe(mark.x + 1)
+})
+
+test('an edit made just before the page closes, on a canvas over 64 KB, keeps the page open until saved', async ({ page, app }) => {
+  app.write(withNode(app.read(), 'intro', { text: 'lorem '.repeat(12000) }))
+  await openStopped(page, app)
+  const mark = nodeIn(app.read(), 'mark')
+  await node(page, 'mark').click()
+  await page.keyboard.press('ArrowRight')
+  expect(await leave(page)).toEqual({ left: false, dialogs: ['beforeunload'] })
+  await expect.poll(() => nodeIn(app.read(), 'mark').x).toBe(mark.x + 1)
+})
+
+test('an edit made while a save is in flight, just before the page closes, keeps the page open until saved', async ({ page, app }) => {
+  await openStopped(page, app)
+  /** @type {import('@playwright/test').Route[]} */
+  const held = []
+  await page.route('**/api/canvas?*', (route) => (route.request().method() === 'PUT' && !held.length ? held.push(route) : route.continue()))
+  const mark = nodeIn(app.read(), 'mark')
+  await node(page, 'mark').click()
+  await page.keyboard.press('ArrowRight')
+  await page.clock.runFor(300)
+  await expect.poll(() => held.length).toBe(1)
+  await page.keyboard.press('ArrowRight')
+  expect(await leave(page)).toEqual({ left: false, dialogs: ['beforeunload'] })
+  await held[0].continue()
+  await expect.poll(() => nodeIn(app.read(), 'mark').x).toBe(mark.x + 2)
+})
