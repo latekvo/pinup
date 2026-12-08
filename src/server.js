@@ -122,11 +122,14 @@ export async function serve(options = {}) {
    */
   const abs = (r) => {
     const p = resolve(root, r)
-    if (!inside(p)) return null
+    return inside(p) && inside(real(p)) ? p : null
+  }
+  /** @param {string} p @returns {string} p with symlinks resolved, as far as it exists */
+  const real = (p) => {
     try {
-      return inside(realpathSync(p)) ? p : null
+      return realpathSync(p)
     } catch {
-      return p // nothing there yet
+      return dirname(p) === p ? p : join(real(dirname(p)), basename(p))
     }
   }
 

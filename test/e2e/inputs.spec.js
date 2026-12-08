@@ -113,3 +113,33 @@ test('a page asking for a file name with a bare % still gets its screenshot', as
   await page.goto(`${app.origin}/#canvas=examples/percent.canvas`)
   expect((await shot).status()).toBe(200)
 })
+
+test('the frames cropping one page wait for its one screenshot; only a page laid out by height renders again', async ({ page, app }) => {
+  /** @type {string[]} */
+  const renders = []
+  const render = app.thumbs.render.bind(app.thumbs)
+  app.thumbs.render = (rel, width, height) => (renders.push(`${rel} ${height}`), render(rel, width, height))
+  const frame = { type: 'file', x: 0, width: 800, height: 300 }
+  writeFileSync(
+    join(app.dir, 'examples/crops.html'),
+    '<!doctype html><meta name="viewport" content="width=800"><div style="height:1200px">crops</div>',
+  )
+  writeFileSync(
+    join(app.dir, 'examples/sized.html'),
+    '<!doctype html><meta name="viewport" content="width=800"><div style="height:100vh">sized</div>',
+  )
+  writeCanvas(app, 'crops.canvas', {
+    nodes: [0, 1, 2].flatMap((i) => [
+      { ...frame, id: `c${i}`, file: 'crops.html', subpath: `#xywh=0,${i * 300},800,300`, y: i * 400 },
+      { ...frame, id: `s${i}`, file: 'sized.html', subpath: `#xywh=0,${i * 300},800,300`, x: 1000, y: i * 400 },
+    ]),
+  })
+  await page.goto(`${app.origin}/#canvas=examples/crops.canvas`)
+  await expect(page.locator('img.thumb')).toHaveCount(6)
+  expect(renders.filter((r) => r.startsWith('examples/crops.html'))).toHaveLength(1)
+  expect(renders.filter((r) => r.startsWith('examples/sized.html')).sort()).toEqual([
+    'examples/sized.html 300',
+    'examples/sized.html 600',
+    'examples/sized.html 900',
+  ])
+})

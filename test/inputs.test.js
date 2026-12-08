@@ -45,8 +45,8 @@ test("a symlink out of the repository doesn't take /files/ or a canvas path out 
       assert.equal(res.status, 404, path)
       assert.ok(!res.text.includes('outside-4b1e'), path)
     }
-    const res = await get(`${app.origin}/api/canvas?path=up/far.canvas`)
-    assert.equal(res.status, 400)
+    for (const path of ['up/far.canvas', 'up/not-yet.canvas'])
+      assert.equal((await get(`${app.origin}/api/canvas?path=${path}`)).status, 400, path)
     // a link that stays inside is followed
     assert.deepEqual(await get(`${app.filesOrigin}/files/alias.txt`), { status: 200, text: 'inside' })
   } finally {

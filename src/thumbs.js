@@ -86,12 +86,16 @@ export class Thumbnails {
   get(rel, width, height, urgent = false) {
     const hit = this.cached(rel, width, height)
     if (hit) return Promise.resolve(hit)
-    const key = `${rel}\0${width}\0${height}`
-    let job = this.pending.get(key)
-    if (!job) {
-      job = this.schedule(urgent, () => this.render(rel, width, height)).finally(() => this.pending.delete(key))
-      this.pending.set(key, job)
-    } else if (urgent) this.promote()
+    // one render of a page at a width at a time: the frames cropping one page have as many heights, and most pages
+    // come out the same at any of them
+    const key = `${rel}\0${width}`
+    const running = this.pending.get(key)
+    if (running) {
+      if (urgent) this.promote()
+      return running.then((e) => (e.viewportHeight === null || e.viewportHeight === height ? e : this.get(rel, width, height, urgent)))
+    }
+    const job = this.schedule(urgent, () => this.render(rel, width, height)).finally(() => this.pending.delete(key))
+    this.pending.set(key, job)
     return job
   }
 
