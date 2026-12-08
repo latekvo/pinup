@@ -74,6 +74,10 @@ export function attach(app) {
   /** @param {number} d @param {boolean} free */
   const snap = (d, free) => (free ? Math.round(d) : Math.round(d / GRID) * GRID)
 
+  // a gesture finds its nodes by id at each step: a reload mid-gesture replaces the canvas's node objects
+  /** @param {string} id */
+  const nodeOf = (id) => (app.data().nodes ?? []).find((n) => n.id === id)
+
   stage.addEventListener('pointerdown', (e) => {
     const target = /** @type {HTMLElement} */ (e.target)
     if (target.closest('.pin-wrap, .composer, .text-editor') || e.button === 2) return
@@ -84,7 +88,7 @@ export function attach(app) {
 
     const start = { x: e.clientX, y: e.clientY }
     const at = world(e)
-    const node = id ? (app.data().nodes ?? []).find((n) => n.id === id) : undefined
+    const node = id ? nodeOf(id) : undefined
     const panning = space || e.button === 1
 
     if (!panning && app.tool() === 'comment' && e.button === 0) {
@@ -136,11 +140,11 @@ export function attach(app) {
       }
       end = () => (marquee.hidden = true)
     } else if (target.closest('.handle')) {
-      const n = grabbed
-      const w0 = n.width
-      const h0 = n.height
+      const { id: resized, width: w0, height: h0 } = grabbed
       app.snapshot()
       move = (ev) => {
+        const n = nodeOf(resized)
+        if (!n) return
         const p = world(ev)
         let w = Math.max(GRID * 4, w0 + snap(p.x - at.x, ev.altKey))
         let hh = Math.max(GRID * 4, h0 + snap(p.y - at.y, ev.altKey))
@@ -175,7 +179,7 @@ export function attach(app) {
         const p = world(ev)
         const dx = snap(p.x - at.x, ev.altKey)
         const dy = snap(p.y - at.y, ev.altKey)
-        for (const m of nodes) {
+        for (const m of app.data().nodes ?? []) {
           const o = origin.get(m.id)
           if (o) {
             m.x = o.x + dx
@@ -187,10 +191,11 @@ export function attach(app) {
     }
 
     let moved = false
-    stage.setPointerCapture(e.pointerId)
     /** @param {PointerEvent} ev */
     const onMove = (ev) => {
       if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DRAG) return
+      // captured once it is a drag, not at the press: a captured press's click and dblclick go to the stage
+      if (!moved) stage.setPointerCapture(ev.pointerId)
       moved = true
       move(ev)
     }
@@ -210,7 +215,7 @@ export function attach(app) {
     const target = /** @type {HTMLElement} */ (e.target)
     if (app.tool() !== 'select' || target.closest('.pin-wrap, .composer, .text-editor')) return
     const id = /** @type {HTMLElement | null} */ (target.closest('.node'))?.dataset.id
-    const node = id ? (app.data().nodes ?? []).find((n) => n.id === id) : undefined
+    const node = id ? nodeOf(id) : undefined
     if (node?.type === 'text') return editText(node)
     if (node && node.type !== 'group' && (scene.page(node) || node.type === 'link')) return app.setInteracting(node.id)
     if (node && node.type !== 'group') return
@@ -233,7 +238,8 @@ export function attach(app) {
   function editText(node, fresh = false) {
     const view = scene.views.get(node.id)
     if (!view) return
-    const area = Object.assign(document.createElement('textarea'), { className: 'text-editor', value: node.text ?? '', spellcheck: true })
+    const was = node.text ?? ''
+    const area = Object.assign(document.createElement('textarea'), { className: 'text-editor', value: was, spellcheck: true })
     view.el.append(area)
     area.focus()
     let done = false
@@ -242,17 +248,20 @@ export function attach(app) {
       done = true
       area.remove()
       const text = area.value
+      const now = nodeOf(node.id)
+      // deleted on disk while being edited: the deletion wins (this runs in the render that removed the editor)
+      if (!now) return
       if (fresh && !text.trim()) {
         app.dropSnapshot()
         const nodes = app.data().nodes ?? []
-        nodes.splice(nodes.indexOf(node), 1)
+        nodes.splice(nodes.indexOf(now), 1)
         app.selection.delete(node.id)
         app.changed()
         return
       }
-      if (!keep || text === (node.text ?? '')) return fresh ? app.changed() : undefined
+      if (!keep || text === was) return fresh ? app.changed() : undefined
       if (!fresh) app.snapshot()
-      node.text = text
+      now.text = text
       app.changed()
     }
     area.addEventListener('blur', () => finish(true))
