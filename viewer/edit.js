@@ -88,6 +88,7 @@ export function attach(app) {
     const panning = space || e.button === 1
 
     if (!panning && app.tool() === 'comment' && e.button === 0) {
+      e.preventDefault() // else the press's mousedown takes the focus from the comment box it opens
       const r = stage.getBoundingClientRect()
       app.comment(at, e.clientX - r.left, e.clientY - r.top)
       return
