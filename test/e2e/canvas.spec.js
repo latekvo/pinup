@@ -67,9 +67,10 @@ async function drag(page, id, dx, dy) {
 /** Where a drag by (dx, dy) screen px puts a node: in steps of 10 canvas px. @param {number} d @param {number} z */
 const snapped = (d, z) => Math.round(d / z / 10) * 10
 
-test('dragging a node moves it in the .canvas file, keeping its tabs, and Ctrl+Z puts it back', async ({ page, app }) => {
+test('dragging a node changes its one line of the .canvas file, and Ctrl+Z puts it back', async ({ page, app }) => {
   await open(page, app)
   const before = app.read()
+  const text = app.canvasText()
   const { z } = await cameraOf(page)
   await drag(page, 'intro', 100, 50)
 
@@ -78,12 +79,17 @@ test('dragging a node moves it in the .canvas file, keeping its tabs, and Ctrl+Z
   expect(moved.x).not.toBe(intro.x)
   await expect.poll(() => app.read().nodes?.find((n) => n.id === 'intro')).toEqual(moved)
   expect(app.read()).toEqual({ ...before, nodes: before.nodes?.map((n) => (n.id === 'intro' ? moved : n)) })
-  expect(app.canvasText()).toMatch(/^\{\n\t"nodes": \[\n\t\t\{\n\t\t\t"id": "screens",/)
-  expect(app.canvasText().endsWith('}\n')).toBe(true)
+  const lines = text.split('\n')
+  const line = /** @type {string} */ (lines.find((l) => l.includes('"id":"intro"')))
+  const changed = app
+    .canvasText()
+    .split('\n')
+    .filter((l, i) => l !== lines[i])
+  expect(changed).toEqual([line.replace(JSON.stringify(intro), JSON.stringify(moved))])
   await expect(node(page, 'intro')).toHaveCSS('left', `${moved.x}px`)
 
   await page.keyboard.press('Control+z')
-  await expect.poll(() => app.read()).toEqual(before)
+  await expect.poll(() => app.canvasText()).toBe(text)
   await expect(node(page, 'intro')).toHaveCSS('left', `${intro.x}px`)
 })
 
