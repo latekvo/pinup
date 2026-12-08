@@ -271,7 +271,8 @@ export class Comments {
     if (t && pan) {
       const [s] = this.spots(t)
       if (s) {
-        const { camera, stage } = { camera: this.app.camera, stage: this.els.stage }
+        const { camera } = this.app
+        const { stage } = this.els
         const z = Math.max(camera.z, 0.5)
         const W = stage.clientWidth - this.app.panelWidth()
         camera.animateTo(W / 2 - s.x * z, stage.clientHeight / 2 - s.y * z, z)
