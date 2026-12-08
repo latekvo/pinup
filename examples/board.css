@@ -1,0 +1,46 @@
+body {
+  margin: 0;
+  font:
+    18px/1.5 system-ui,
+    sans-serif;
+  color: #1c1c1c;
+  background: #fafaf7;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 24px 64px;
+  border-bottom: 1px solid #ddd;
+}
+nav a {
+  margin-left: 32px;
+  color: inherit;
+  text-decoration: none;
+}
+.hero {
+  padding: 120px 64px 96px;
+  max-width: 760px;
+}
+.hero h1 {
+  font-size: 64px;
+  line-height: 1.05;
+  margin: 0 0 24px;
+}
+button {
+  font: inherit;
+  padding: 12px 28px;
+  border: 0;
+  background: #1c1c1c;
+  color: #fff;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px;
+  padding: 64px;
+  background: #efeee8;
+}
+.grid h2 {
+  margin-top: 0;
+}

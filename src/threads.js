@@ -184,9 +184,9 @@ export class Threads {
     await this.gh.write('DELETE', `${this.base}/issues/comments/${id}`)
   }
 
-  /** @returns {Promise<{ login: string, avatarUrl: string, url: string, canWrite: boolean }>} */
+  /** @returns {Promise<{ login: string, avatarUrl: string, url: string, canPin: boolean }>} */
   async me() {
     const [user, repo] = await Promise.all([this.gh.get('/user'), this.gh.get(this.base)])
-    return { .../** @type {any} */ (person(user)), canWrite: !!(repo.permissions?.triage || repo.permissions?.push) }
+    return { .../** @type {any} */ (person(user)), canPin: !!(repo.permissions?.triage || repo.permissions?.push) }
   }
 }
