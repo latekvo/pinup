@@ -1,0 +1,37 @@
+{
+  "name": "pinup-canvas",
+  "version": "0.1.0",
+  "description": "Design canvases in git (JSON Canvas + HTML boards), comments in GitHub issues",
+  "type": "module",
+  "bin": {
+    "pinup": "bin/pinup.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "src",
+    "viewer",
+    "docs"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p .",
+    "test": "node --test test/*.test.js",
+    "e2e": "playwright test",
+    "check": "npm run format:check && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "playwright": "1.65.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "22.19.1",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3"
+  },
+  "license": "MIT"
+}

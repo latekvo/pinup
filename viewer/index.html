@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pinup</title>
+    <link rel="stylesheet" href="/viewer/style.css" />
+    <script type="module" src="/viewer/main.js"></script>
+  </head>
+  <body>
+    <div id="stage" data-tool="select">
+      <div id="world">
+        <svg id="edges" width="1" height="1" aria-hidden="true"></svg>
+        <div id="nodes"></div>
+        <div id="pins"></div>
+      </div>
+      <div id="marquee" hidden></div>
+    </div>
+    <header id="bar">
+      <div class="group">
+        <strong id="where"></strong>
+        <select id="canvas" aria-label="Canvas" hidden></select>
+      </div>
+      <div class="group" role="toolbar" aria-label="Tools">
+        <button data-set-tool="select" title="Select and move (V)">Select</button>
+        <button data-set-tool="comment" title="Pin a comment (C)">Comment</button>
+      </div>
+      <div class="group">
+        <button id="zoom-out" class="icon" title="Zoom out (-)">−</button>
+        <button id="zoom" title="Fit the canvas (Shift+1)">100%</button>
+        <button id="zoom-in" class="icon" title="Zoom in (+)">+</button>
+        <button id="comments" title="Comments">Comments <span id="count"></span></button>
+      </div>
+    </header>
+    <aside id="panel" hidden></aside>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
