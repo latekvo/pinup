@@ -86,7 +86,9 @@ describe('markdown: inline', () => {
   })
   test('underscores inside a word are not emphasis', () => {
     assert.equal(markdown('a snake_case_words b'), '<p>a snake_case_words b</p>')
-    assert.equal(markdown('zażółć_gęślą_jaźń'), '<p>zażółć_gęślą_jaźń</p>')
+    assert.equal(markdown('pół_x_ść'), '<p>pół_x_ść</p>')
+    // only one side inside a word is enough
+    for (const s of ['foo_bar_ baz', '_foo_bar', 'foo__bar__ baz', '__foo__bar']) assert.equal(markdown(s), `<p>${s}</p>`, s)
     assert.equal(markdown('__dunder__init__'), '<p><strong>dunder__init</strong></p>')
     assert.equal(markdown('_a snake_case b_'), '<p><em>a snake_case b</em></p>')
     assert.equal(markdown('(_x_), __y__.'), '<p>(<em>x</em>), <strong>y</strong>.</p>')
