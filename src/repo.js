@@ -17,7 +17,9 @@ export const repoRoot = (dir) => git(dir, 'rev-parse', '--show-toplevel')
  * @returns {{ owner: string, name: string } | null} its GitHub repository, if it is on github.com
  */
 export function parseGitHubRemote(url) {
-  const m = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(url.trim())
+  const m = /^(?:https:\/\/(?:[^@/]+@)?github\.com(?::\d+)?\/|(?:ssh:\/\/)?git@github\.com(?::\d+)?[:/])([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(
+    url.trim(),
+  )
   return m ? { owner: m[1], name: m[2] } : null
 }
 
