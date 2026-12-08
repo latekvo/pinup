@@ -45,8 +45,10 @@ describe('merge: nodes', () => {
   test('a node they removed and I left alone is removed', () => {
     assert.deepEqual(ids(merge(base, base, c(n('a'), n('c')))), ['a', 'c'])
   })
-  test('a node they removed is removed even when I changed it', () => {
-    assert.deepEqual(ids(merge(base, c(n('a'), n('b', { x: 999 }), n('c')), c(n('a'), n('c')))), ['a', 'c'])
+  test('a node they removed and I changed stays, changed, where it was', () => {
+    const out = merge(base, c(n('a'), n('b', { x: 999 }), n('c')), c(n('a'), n('c')))
+    assert.deepEqual(ids(out), ['a', 'b', 'c'])
+    assert.equal(get(out, 'b')?.x, 999)
   })
   test('a node I added goes right after the node before it in mine', () => {
     // they reordered: x follows a wherever a now is

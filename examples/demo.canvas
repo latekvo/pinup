@@ -1,13 +1,13 @@
 {
-	"nodes": [
-		{ "id": "screens", "type": "group", "x": -40, "y": -80, "width": 2840, "height": 1060, "label": "Screens" },
-		{ "id": "home", "type": "file", "file": "home.html", "x": 0, "y": 0, "width": 1280, "height": 900 },
-		{ "id": "home-grid", "type": "file", "file": "home.html", "subpath": "#xywh=0,520,1280,380", "x": 1480, "y": 0, "width": 1280, "height": 380 },
-		{ "id": "mark", "type": "file", "file": "mark.svg", "x": 1480, "y": 520, "width": 300, "height": 300 },
-		{ "id": "notes", "type": "file", "file": "notes.md", "x": 1880, "y": 520, "width": 400, "height": 300, "color": "4" },
-		{ "id": "intro", "type": "text", "text": "# Demo\n\nA page, a cropped region of it, an image, a markdown file and this note. Press **C** and click to pin a comment.", "x": 0, "y": -560, "width": 900, "height": 360 }
+	"nodes":[
+		{"id":"screens","type":"group","x":-40,"y":-80,"width":2840,"height":1060,"label":"Screens"},
+		{"id":"home","type":"file","file":"home.html","x":0,"y":0,"width":1280,"height":900},
+		{"id":"home-grid","type":"file","file":"home.html","subpath":"#xywh=0,520,1280,380","x":1480,"y":0,"width":1280,"height":380},
+		{"id":"mark","type":"file","file":"mark.svg","x":1480,"y":520,"width":300,"height":300},
+		{"id":"notes","type":"file","file":"notes.md","x":1880,"y":520,"width":400,"height":300,"color":"4"},
+		{"id":"intro","type":"text","text":"# Demo\n\nA page, a cropped region of it, an image, a markdown file and this note. Press **C** and click to pin a comment.","x":0,"y":-560,"width":900,"height":360}
 	],
-	"edges": [
-		{ "id": "e1", "fromNode": "home", "fromSide": "right", "toNode": "home-grid", "toSide": "left", "label": "cropped" }
+	"edges":[
+		{"id":"e1","fromNode":"home","fromSide":"right","toNode":"home-grid","toSide":"left","label":"cropped"}
 	]
 }

@@ -167,6 +167,20 @@ describe('Threads against GitHub', () => {
     assert.deepEqual(fake.issues[0].labels, [])
   })
 
+  test('labelling after failing for another reason reports that reason, not access', async () => {
+    fake.settings.dropLabels = true
+    fake.setHook((r) =>
+      r.method === 'POST' && /\/issues\/\d+\/labels$/.test(r.path) ? { status: 502, body: { message: 'Bad Gateway' } } : undefined,
+    )
+    const err = await create('unlabelled').then(
+      () => null,
+      (e) => e,
+    )
+    assert.ok(err instanceof GitHubError)
+    assert.equal(err.status, 502)
+    assert.match(err.message, /Bad Gateway/)
+  })
+
   test('list skips pull requests and issues without the label, and keeps resolved threads', async () => {
     const kept = await create('kept')
     fake.addIssue({ title: 'unlabelled', body: 'x' })

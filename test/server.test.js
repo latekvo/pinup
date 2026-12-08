@@ -230,6 +230,14 @@ test('GET /files/ refuses anything outside the repository and anything in .git',
   assert.equal(readFileSync(secret, 'utf8'), SECRET)
 })
 
+test('a path that is not valid percent-encoding is a bad request', async () => {
+  for (const path of ['/files/%E0%A4%A', '/files/%', '/api/canvas%zz']) {
+    const res = await raw(path)
+    assert.equal(res.status, 400, path)
+    assert.equal(JSON.parse(res.text).error, 'the path is not valid percent-encoding')
+  }
+})
+
 test('GET /viewer/ and /lib/ serve only the viewer and the shared library', async () => {
   assert.equal((await raw('/viewer/main.js')).status, 200)
   assert.equal((await raw('/lib/canvas.js')).status, 200)

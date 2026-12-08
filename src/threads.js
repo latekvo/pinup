@@ -126,7 +126,8 @@ export class Threads {
     // labelling an issue as it is made takes push access; labelling it afterwards takes triage
     try {
       await this.gh.write('POST', `${this.base}/issues/${issue.number}/labels`, { labels: [this.label] })
-    } catch {
+    } catch (e) {
+      if (!(e instanceof GitHubError) || ![403, 404, 422].includes(e.status)) throw e
       throw new GitHubError(
         403,
         `GitHub made issue #${issue.number} but not its label "${this.label}", which takes triage access to the repository; without the label the thread is not listed`,

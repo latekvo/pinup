@@ -13,6 +13,12 @@ describe('markdown: escaping', () => {
 })
 
 describe('markdown: links', () => {
+  test('an address keeps the underscores and asterisks emphasis would take', () => {
+    assert.equal(
+      markdown('[x](https://a.b/_draft_/y*z*) and _this_'),
+      '<p><a href="https://a.b/_draft_/y*z*" target="_blank" rel="noopener">x</a> and <em>this</em></p>',
+    )
+  })
   test('http, mailto, anchors and relative paths are linked, opening beside the canvas', () => {
     for (const href of [
       'https://example.com/a?b=1',

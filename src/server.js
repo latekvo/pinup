@@ -69,9 +69,25 @@ export function findCanvases(dir, limit = 2000) {
   return found
 }
 
-/** @param {string} text the canvas file @returns {string} its indentation, so a save changes only what changed */
-function indentOf(text) {
-  return /^\{\s*\n([ \t]+)"/.exec(text)?.[1] ?? '\t'
+/**
+ * A canvas as JSON laid out the way its file already is, so a save changes only the lines of what changed: the file's
+ * indentation and line endings, and Obsidian's one line per node and edge when the file has it.
+ * @param {any} data @param {string} old the file as it is
+ */
+export function serializeCanvas(data, old) {
+  const indent = /^\{\s*\n([ \t]+)"/.exec(old)?.[1] ?? '\t'
+  const eol = old.includes('\r\n') ? '\r\n' : '\n'
+  const oneLine = /^[ \t]*\{\s*"id"\s*:.*\},?\r?$/m.test(old)
+  const text = oneLine
+    ? `{\n${Object.entries(data)
+        .map(([k, v]) =>
+          Array.isArray(v) && (k === 'nodes' || k === 'edges')
+            ? `${indent}${JSON.stringify(k)}:[${v.length ? `\n${v.map((it) => indent + indent + JSON.stringify(it)).join(',\n')}\n${indent}` : ''}]`
+            : `${indent}${JSON.stringify(k)}:${JSON.stringify(v)}`,
+        )
+        .join(',\n')}\n}`
+    : JSON.stringify(data, null, indent)
+  return text.replace(/\n/g, eol) + (/\r?\n$/.test(old) ? eol : '')
 }
 
 /**
@@ -230,7 +246,12 @@ export async function serve(options = {}) {
    */
   const handle = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
-    const path = decodeURIComponent(url.pathname)
+    let path
+    try {
+      path = decodeURIComponent(url.pathname)
+    } catch {
+      throw new HttpError(400, 'the path is not valid percent-encoding')
+    }
     const method = req.method ?? 'GET'
     /** @param {number} status @param {unknown} value */
     const json = (status, value) => {
@@ -297,7 +318,7 @@ export async function serve(options = {}) {
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'the canvas is not a JSON object')
         const file = /** @type {string} */ (abs(canvasRel))
         const old = readFileSync(file, 'utf8')
-        const text = JSON.stringify(data, null, indentOf(old)) + (old.endsWith('\n') ? '\n' : '')
+        const text = serializeCanvas(data, old)
         writeFileSync(`${file}.pinup-tmp`, text)
         renameSync(`${file}.pinup-tmp`, file)
         return json(200, loadCanvas(canvasRel))
