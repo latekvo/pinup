@@ -308,3 +308,23 @@ test('a node deleted on disk while being edited or resized stays deleted, and ed
   await expect.poll(() => app.read()).toEqual(withNode(gone, 'notes', { x: nodeIn(gone, 'notes').x + 1 }))
   expect(errors).toEqual([])
 })
+
+test('Ctrl+Z undoes my own steps, not a change made on disk since, and Ctrl+Shift+Z redoes them', async ({ page, app }) => {
+  await open(page, app)
+  const intro = nodeIn(app.read(), 'intro')
+  await node(page, 'intro').click()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(() => nodeIn(app.read(), 'intro')).toEqual({ ...intro, x: intro.x + 1, y: intro.y + 1 })
+  const theirs = withNode(app.read(), 'mark', { x: 1500 })
+  app.write(theirs)
+  await expect(node(page, 'mark')).toHaveCSS('left', '1500px')
+
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => app.read()).toEqual(withNode(theirs, 'intro', { y: intro.y }))
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => app.read()).toEqual(withNode(theirs, 'intro', { x: intro.x, y: intro.y }))
+  await page.keyboard.press('Control+Shift+z')
+  await expect.poll(() => app.read()).toEqual(withNode(theirs, 'intro', { y: intro.y }))
+  await expect(node(page, 'mark')).toHaveCSS('left', '1500px')
+})

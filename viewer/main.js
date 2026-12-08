@@ -27,9 +27,13 @@ let tool = 'select'
 /** @type {string | null} */
 let interacting = null
 const selection = new Set()
-/** @type {string[]} */
+/**
+ * @typedef {{ before: string, after?: string }} Step the canvas as JSON before and after a step; the step being made
+ *   gets its after when the next one starts or it is undone
+ */
+/** @type {Step[]} */
 let undo = []
-/** @type {string[]} */
+/** @type {Step[]} */
 let redo = []
 
 const params = () => new URLSearchParams(location.hash.slice(1))
@@ -160,11 +164,9 @@ async function write() {
       } catch (e) {
         const err = /** @type {Error & { status?: number, body?: any }} */ (e)
         if (err.status !== 409) throw err
-        // the file changed on disk since it was read: keep both, mine winning on a node both changed
-        data = merge(base.data, data, err.body.data)
-        base = { data: err.body.data, version: err.body.version }
-        files = err.body.files
+        // the file changed on disk since it was read
         pending = true
+        take(err.body)
         scene.render()
         comments.layout()
       }
@@ -185,7 +187,20 @@ addEventListener('pagehide', () => {
   })
 })
 
-/** The canvas changed on disk: take it, keeping any edit not yet saved. */
+/**
+ * Takes the canvas as it is on disk, keeping any edit not yet saved (mine wins on a node both changed). The step being
+ * made takes it too, so undoing the step reverts only what the step changed.
+ * @param {{ data: import('../lib/canvas.js').Canvas, version: string, files: Record<string, import('./scene.js').FileInfo> }} c
+ */
+function take(c) {
+  data = pending ? merge(base.data, data, c.data) : c.data
+  const last = undo.at(-1)
+  if (last && last.after === undefined) last.before = JSON.stringify(merge(base.data, JSON.parse(last.before), c.data))
+  base = { data: structuredClone(c.data), version: c.version }
+  files = c.files
+}
+
+/** The canvas changed on disk: take it. */
 async function reload() {
   recheck = false
   if (!canvasPath) return
@@ -193,9 +208,7 @@ async function reload() {
   const path = canvasPath
   const c = await api(`/api/canvas?path=${encodeURIComponent(path)}`).catch((e) => toast(e.message))
   if (!c || path !== canvasPath || c.version === base.version) return
-  data = pending ? merge(base.data, data, c.data) : c.data
-  base = { data: structuredClone(c.data), version: c.version }
-  files = c.files
+  take(c)
   for (const id of [...selection]) if (!(data.nodes ?? []).some((n) => n.id === id)) selection.delete(id)
   scene.render()
   renderSelection()
@@ -204,17 +217,23 @@ async function reload() {
 }
 
 function snapshot() {
-  undo.push(JSON.stringify(data))
+  const now = JSON.stringify(data)
+  const last = undo.at(-1)
+  if (last) last.after ??= now
+  undo.push({ before: now })
   if (undo.length > 200) undo.shift()
   redo = []
 }
 
-/** @param {string[]} from @param {string[]} to */
-function step(from, to) {
+/** Undoes (back) or redoes a step: what the step changed, onto the canvas as it is. @param {boolean} back */
+function step(back) {
+  const [from, to] = back ? [undo, redo] : [redo, undo]
   const s = from.pop()
   if (!s) return
-  to.push(JSON.stringify(data))
-  data = JSON.parse(s)
+  s.after ??= JSON.stringify(data)
+  const [was, now] = back ? [s.after, s.before] : [s.before, s.after]
+  data = merge(JSON.parse(was), JSON.parse(now), data)
+  to.push(s)
   for (const id of [...selection]) if (!(data.nodes ?? []).some((n) => n.id === id)) selection.delete(id)
   changed()
 }
@@ -297,10 +316,10 @@ addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase()
   if (mod && key === 'z') {
     e.preventDefault()
-    e.shiftKey ? step(redo, undo) : step(undo, redo)
+    step(!e.shiftKey)
   } else if (mod && key === 'y') {
     e.preventDefault()
-    step(redo, undo)
+    step(false)
   } else if (mod || e.altKey) return
   else if (key === 'v') setTool('select')
   else if (key === 'c') setTool('comment')
