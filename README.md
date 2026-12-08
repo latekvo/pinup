@@ -43,7 +43,7 @@ File paths in a canvas are relative to the canvas file. A minimal canvas:
 
 ```
 pinup [serve] [path]   open the canvases under path in the browser (--port, --no-open)
-pinup check [path]     validate the canvases: JSON Canvas 1.0, unique ids, files that exist, xywh regions
+pinup check [path]     validate the canvases: JSON Canvas 1.0, unique ids, files that exist, xywh regions, web links
 pinup threads [path]   list the comment threads (--state open|closed|all, --json)
   --repo owner/name    where the issues live (default: the origin remote)
   --label name         the label marking them (default: design-comment)
