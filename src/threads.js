@@ -122,12 +122,17 @@ export class Threads {
       { title, body: `${text.trimEnd()}\n\n${footer(this.repo, anchor, dirty)}`, labels: [this.label] },
       FULL,
     )
-    if (!issue.labels.some((/** @type {any} */ l) => (l.name ?? l) === this.label))
+    if (issue.labels.some((/** @type {any} */ l) => (l.name ?? l) === this.label)) return thread(issue)
+    // labelling an issue as it is made takes push access; labelling it afterwards takes triage
+    try {
+      await this.gh.write('POST', `${this.base}/issues/${issue.number}/labels`, { labels: [this.label] })
+    } catch {
       throw new GitHubError(
         403,
-        `GitHub made issue #${issue.number} but dropped its label "${this.label}", which takes triage access to the repository; without the label the thread is not listed`,
+        `GitHub made issue #${issue.number} but not its label "${this.label}", which takes triage access to the repository; without the label the thread is not listed`,
       )
-    return thread(issue)
+    }
+    return this.get(issue.number)
   }
 
   async ensureLabel() {
