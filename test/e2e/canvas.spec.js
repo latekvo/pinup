@@ -211,9 +211,100 @@ test("a board's script can't use the API or read the viewer, though it runs live
 /** @param {Canvas} data @param {string} id */
 const nodeIn = (data, id) => /** @type {CanvasNode} */ (data.nodes?.find((n) => n.id === id))
 
+/** @param {Canvas} data @param {string} id @param {Partial<CanvasNode>} change @returns {Canvas} */
+const withNode = (data, id, change) => ({ ...data, nodes: data.nodes?.map((n) => (n.id === id ? { ...n, ...change } : n)) })
+
+/** The centre of an element on screen. @param {import('@playwright/test').Locator} el */
+async function centre(el) {
+  const box = /** @type {{ x: number, y: number, width: number, height: number }} */ (await el.boundingBox())
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+}
+
 test('double-clicking a note opens its text for editing', async ({ page, app }) => {
   await open(page, app)
   await node(page, 'intro').dblclick()
   await expect(node(page, 'intro').locator('textarea.text-editor')).toHaveValue(/** @type {string} */ (nodeIn(app.read(), 'intro').text))
   await expect(page.locator('.node')).toHaveCount(6)
+})
+
+test('text typed in a note while the canvas changes on disk is saved along with that change', async ({ page, app }) => {
+  await open(page, app)
+  await node(page, 'intro').dblclick()
+  const editor = page.locator('textarea.text-editor')
+  await editor.fill('Typed while another editor saved')
+  const theirs = withNode(app.read(), 'mark', { x: 1500 })
+  app.write(theirs)
+  await expect(node(page, 'mark')).toHaveCSS('left', '1500px')
+
+  await editor.press('Control+Enter')
+  await expect.poll(() => app.read()).toEqual(withNode(theirs, 'intro', { text: 'Typed while another editor saved' }))
+  await expect(node(page, 'intro').locator('.body')).toHaveText('Typed while another editor saved')
+})
+
+test('a drag or a resize under way when the canvas changes on disk goes on in the canvas as it is', async ({ page, app }) => {
+  await open(page, app)
+  const { z } = await cameraOf(page)
+  const intro = nodeIn(app.read(), 'intro')
+
+  // half a drag, saved; another editor moves mark; the drag goes on
+  const from = await centre(node(page, 'intro'))
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 50, from.y, { steps: 3 })
+  await expect.poll(() => nodeIn(app.read(), 'intro').x).toBe(intro.x + snapped(50, z))
+  const theirs = withNode(app.read(), 'mark', { x: 1500 })
+  app.write(theirs)
+  await expect(node(page, 'mark')).toHaveCSS('left', '1500px')
+  await page.mouse.move(from.x + 100, from.y + 50, { steps: 3 })
+  await page.mouse.up()
+  const dragged = withNode(theirs, 'intro', { x: intro.x + snapped(100, z), y: intro.y + snapped(50, z) })
+  await expect.poll(() => app.read()).toEqual(dragged)
+  await expect(node(page, 'intro')).toHaveCSS('left', `${intro.x + snapped(100, z)}px`)
+
+  // the same with a resize from the corner of intro, which the drag left selected
+  const corner = await centre(node(page, 'intro').locator('.handle'))
+  await page.mouse.move(corner.x, corner.y)
+  await page.mouse.down()
+  await page.mouse.move(corner.x + 50, corner.y, { steps: 3 })
+  await expect.poll(() => nodeIn(app.read(), 'intro').width).toBe(intro.width + snapped(50, z))
+  const theirs2 = withNode(app.read(), 'mark', { y: 900 })
+  app.write(theirs2)
+  await expect(node(page, 'mark')).toHaveCSS('top', '900px')
+  await page.mouse.move(corner.x + 100, corner.y + 50, { steps: 3 })
+  await page.mouse.up()
+  const resized = withNode(theirs2, 'intro', { width: intro.width + snapped(100, z), height: intro.height + snapped(50, z) })
+  await expect.poll(() => app.read()).toEqual(resized)
+  await expect(node(page, 'intro')).toHaveCSS('width', `${intro.width + snapped(100, z)}px`)
+})
+
+test('a node deleted on disk while being edited or resized stays deleted, and editing goes on', async ({ page, app }) => {
+  /** @type {string[]} */
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await open(page, app)
+  await node(page, 'intro').dblclick()
+  await page.locator('textarea.text-editor').fill('Typed into a note deleted elsewhere')
+  const data = app.read()
+  app.write({ ...data, nodes: data.nodes?.filter((n) => n.id !== 'intro') })
+  await expect(node(page, 'intro')).toHaveCount(0)
+  await expect(page.locator('textarea.text-editor')).toHaveCount(0)
+
+  await node(page, 'mark').click()
+  const corner = await centre(node(page, 'mark').locator('.handle'))
+  await page.mouse.move(corner.x, corner.y)
+  await page.mouse.down()
+  await page.mouse.move(corner.x + 30, corner.y, { steps: 3 })
+  const mark = nodeIn(data, 'mark')
+  await expect.poll(() => nodeIn(app.read(), 'mark')?.width).toBeGreaterThan(mark.width)
+  const left = app.read()
+  const gone = { ...left, nodes: left.nodes?.filter((n) => n.id !== 'mark') }
+  app.write(gone)
+  await expect(node(page, 'mark')).toHaveCount(0)
+  await page.mouse.move(corner.x + 60, corner.y + 30, { steps: 3 })
+  await page.mouse.up()
+
+  await node(page, 'notes').click()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => app.read()).toEqual(withNode(gone, 'notes', { x: nodeIn(gone, 'notes').x + 1 }))
+  expect(errors).toEqual([])
 })
