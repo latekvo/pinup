@@ -260,7 +260,7 @@ export async function serve(options = {}) {
     if (method === 'GET' && (path === '/' || path === '/index.html')) return sendFile(join(TOOL, 'viewer/index.html'))
     if (method === 'GET' && (path.startsWith('/viewer/') || path.startsWith('/lib/'))) {
       const file = resolve(TOOL, '.' + path)
-      if (file.startsWith(TOOL + sep) && existsSync(file)) return sendFile(file)
+      if (file.startsWith(join(TOOL, path.split('/')[1]) + sep) && existsSync(file) && statSync(file).isFile()) return sendFile(file)
       return json(404, { error: 'not found' })
     }
     if (method === 'GET' && path.startsWith('/files/')) {
